@@ -59,6 +59,7 @@
   let testCases = $state<TestCase[]>([]);
   let swapDir = $state<string | undefined>(undefined);
   let verboseTests = $state(false);
+  let parallelTests = $state(false);
   let isRefreshing = $state(false);
   // False until a tests list is received for the selected app
   let testsLoaded = $state(false);
@@ -140,6 +141,7 @@
       expandedIds,
       showActions,
       verboseTests,
+      parallelTests,
     });
   }
 
@@ -182,10 +184,11 @@
   }
 
   $effect(() => {
-    // Persist verboseTests alongside the rest of the UI state whenever it changes.
+    // Persist the test options alongside the rest of the UI state whenever they change.
     // Guard on 'ready' to avoid overwriting persisted state before setState is received.
     if (!ready) return;
     void verboseTests;
+    void parallelTests;
     saveUIState();
   });
 
@@ -409,6 +412,9 @@
         if (message.verboseTests !== undefined) {
           verboseTests = message.verboseTests;
         }
+        if (message.parallelTests !== undefined) {
+          parallelTests = message.parallelTests;
+        }
         break;
       }
       case "ready":
@@ -628,6 +634,7 @@
                     bind:testCases
                     bind:verboseTests
                     {swapDir}
+                    bind:parallelTests
                     {isRefreshing}
                     testsPending={!testsLoaded}
                     {refreshTests}

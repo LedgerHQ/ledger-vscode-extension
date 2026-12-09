@@ -247,9 +247,9 @@ export function activate(context: vscode.ExtensionContext) {
     }),
   );
 
-  // This event is fired when the user toggles verbose test output
+  // This event is fired when the user toggles a test option (verbose output, parallel run)
   context.subscriptions.push(
-    webview.onVerboseTestsChangedEvent(() => {
+    webview.onTestOptionsChangedEvent(() => {
       taskProvider.regenerateSubset([
         "Run Tests",
         "Tests with Display",

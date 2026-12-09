@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 * Fix the extension tests launch on macOS with VS Code 1.110 and later.
+* Functional tests actions are unavailable for an app without functional tests.
 
 ## [2.6.0]
 

@@ -1049,11 +1049,7 @@ export class TaskProvider implements vscode.TaskProvider {
         }
 
         // Check functional tests availability
-        if (
-          this.currentApp!.functionalTestsDir === undefined
-          && item.group === "Functional Tests"
-          && !item.name.includes("emulator")
-        ) {
+        if (this.currentApp!.functionalTestsDir === undefined && item.group === "Tests") {
           item.state = "unavailable";
         }
 

@@ -93,6 +93,7 @@
   ]);
 
   function isGroupDisabled(group: ActionGroupData): boolean {
+    if (!group.mainAction) return true;
     if (allDevices && (group.disabledOnAllDevices ?? false)) return true;
     if (group.mainAction && group.mainAction.disabled) return true;
     return false;

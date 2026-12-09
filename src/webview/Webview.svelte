@@ -88,6 +88,7 @@
     { id: "Build", icon: "tools", options: [] },
     { id: "Emulator", icon: "play", options: [], disabledOnAllDevices: true },
     { id: "Tests", icon: "beaker", options: [] },
+    { id: "Unit Tests", icon: "check-all", options: [] },
     { id: "Device", icon: "device-mobile", options: [], disabledOnAllDevices: true },
     { id: "Tools", icon: "terminal", options: [], defaultOptions: [aiReviewAction] },
   ]);

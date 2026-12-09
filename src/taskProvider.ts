@@ -13,6 +13,7 @@ import type { TaskSpec } from "./types";
 import { Webview } from "./webview/webviewProvider";
 import { pushError } from "./extension";
 import { cmakeBuildCommand, cmakeCleanTargetCommand, cmakeCleanAllCommand } from "./cmake";
+import { unitTestsBuildCommand, unitTestsRunCommand, unitTestsCoverageCommand, unitTestsCleanCommand } from "./unitTests";
 import { debug } from "vscode";
 
 export type { TaskSpec };
@@ -262,6 +263,43 @@ export class TaskProvider implements vscode.TaskProvider {
         "Run Python functional tests with '--golden_run' option to generate golden snapshots. They are used during tests runs to check what should be displayed on the device screen",
       state: "enabled",
       allSelectedBehavior: "executeForEveryTarget",
+    },
+    {
+      group: "Unit Tests",
+      name: "Build Unit Tests",
+      icon: "tools",
+      builders: { ["c"]: this.unitTestsBuildExec },
+      toolTip: "Build the C unit tests",
+      state: "enabled",
+      allSelectedBehavior: "enable",
+    },
+    {
+      group: "Unit Tests",
+      name: "Run Unit Tests",
+      icon: "check-all",
+      builders: { ["c"]: this.unitTestsExec },
+      toolTip: "Run the C unit tests, as last built",
+      state: "enabled",
+      allSelectedBehavior: "enable",
+      mainCommand: true,
+    },
+    {
+      group: "Unit Tests",
+      name: "Unit Tests Coverage",
+      icon: "graph",
+      builders: { ["c"]: this.unitTestsCoverageExec },
+      toolTip: "Run the C unit tests, as last built, then generate the HTML coverage report",
+      state: "enabled",
+      allSelectedBehavior: "enable",
+    },
+    {
+      group: "Unit Tests",
+      name: "Clean Unit Tests",
+      icon: "trash",
+      builders: { ["c"]: this.unitTestsCleanExec },
+      toolTip: "Clean the unit tests build and coverage files",
+      state: "enabled",
+      allSelectedBehavior: "enable",
     },
     {
       group: "Device",
@@ -922,6 +960,36 @@ export class TaskProvider implements vscode.TaskProvider {
     return exec;
   }
 
+  // Run a shell command on the unit tests, in the container, with an SDK set
+  private unitTestsDockerExec(command: string): string {
+    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getAnySDK()}) && ${command}'`;
+  }
+
+  private unitTestsBuildExec(): string {
+    const ut = this.currentApp?.unitTests;
+    return ut ? this.unitTestsDockerExec(unitTestsBuildCommand(ut)) : "";
+  }
+
+  private unitTestsExec(): string {
+    const ut = this.currentApp?.unitTests;
+    return ut ? this.unitTestsDockerExec(unitTestsRunCommand(ut)) : "";
+  }
+
+  private unitTestsCoverageExec(): string {
+    const ut = this.currentApp?.unitTests;
+    const coverage = ut ? unitTestsCoverageCommand(ut) : undefined;
+    if (!ut || !coverage || !ut.coverageReport || !this.appFolderUri) {
+      return "";
+    }
+    const report = path.join(this.appFolderUri.fsPath, ut.dir, ut.coverageReport);
+    return this.unitTestsDockerExec(`${unitTestsRunCommand(ut)} && ${coverage} && echo "Coverage report: ${report}"`);
+  }
+
+  private unitTestsCleanExec(): string {
+    const ut = this.currentApp?.unitTests;
+    return ut ? this.unitTestsDockerExec(unitTestsCleanCommand(ut)) : "";
+  }
+
   private runGuidelineEnforcer(): string {
     let checkOpt: string = "";
     // Retrieve the selected check, if any
@@ -1051,6 +1119,14 @@ export class TaskProvider implements vscode.TaskProvider {
         // Check functional tests availability
         if (this.currentApp!.functionalTestsDir === undefined && item.group === "Tests") {
           item.state = "unavailable";
+        }
+
+        // Check unit tests availability
+        if (item.group === "Unit Tests") {
+          const ut = this.currentApp!.unitTests;
+          if (ut === undefined || (item.name === "Unit Tests Coverage" && ut.coverageReport === undefined)) {
+            item.state = "unavailable";
+          }
         }
 
         // Check docker-compose.yml availability

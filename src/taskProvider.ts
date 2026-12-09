@@ -1068,7 +1068,7 @@ export class TaskProvider implements vscode.TaskProvider {
         if (
           !this.currentApp!.standaloneTestsDir
           && !this.currentApp!.swapTestsDir
-          && item.group === "Functional Tests"
+          && item.group === "Tests"
           && !item.name.includes("emulator")
         ) {
           item.state = "unavailable";

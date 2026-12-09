@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 * Fix the build, clean and test dependencies tasks of Makefile apps with app-builder 5.9.4 and later: the extension now passes `TARGET` to `make`, because these images have no `.target` file in the SDK.
+* Functional tests actions are unavailable for an app without functional tests.
 
 ## [2.7.0]
 

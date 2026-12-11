@@ -12,7 +12,7 @@ import { getSelectedApp, getVerboseTests, App, AppLanguage } from "./appSelector
 import type { TaskSpec } from "./types";
 import { Webview } from "./webview/webviewProvider";
 import { pushError } from "./extension";
-import { cmakeBuildCommand, cmakeCleanTargetCommand, cmakeCleanAllCommand } from "./cmake";
+import { BuildContext, BuildSystem, getBuildSystem } from "./buildSystem";
 import { debug } from "vscode";
 
 export type { TaskSpec };
@@ -160,7 +160,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Build App",
       icon: "tools",
-      builders: { ["c"]: this.cBuildExec, ["rust"]: this.rustBuildExec },
+      builders: { ["c"]: this.buildExec, ["rust"]: this.buildExec },
       toolTip: "Build app incrementally (faster, only rebuilds changed files)",
       state: "enabled",
       allSelectedBehavior: "executeForEveryTarget",
@@ -179,7 +179,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Update Rust SDK",
       icon: "cloud-download",
-      builders: { ["rust"]: this.rustUpdateSdkExec },
+      builders: { ["rust"]: this.updateSdkExec },
       toolTip: "Update ledger_device_sdk to the latest version in Cargo.lock",
       state: "enabled",
       allSelectedBehavior: "enable",
@@ -188,7 +188,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Clean Target Build",
       icon: "trash",
-      builders: { ["c"]: this.cCleanTargetExec },
+      builders: { ["c"]: this.cleanTargetExec },
       toolTip: "Clean the app build files for the selected target",
       state: "enabled",
       allSelectedBehavior: "disable",
@@ -197,7 +197,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Clean All Builds",
       icon: "clear-all",
-      builders: { ["c"]: this.cCleanAllExec, ["rust"]: this.rustCleanAllExec },
+      builders: { ["c"]: this.cleanAllExec, ["rust"]: this.cleanAllExec },
       toolTip: "Clean the app build files for all targets",
       state: "enabled",
       allSelectedBehavior: "enable",
@@ -519,128 +519,58 @@ export class TaskProvider implements vscode.TaskProvider {
     return exec;
   }
 
-  private cBuildExec(): string {
-    return this.currentApp?.buildSystem === "cmake" ? this.cmakeBuildExec() : this.makeBuildExec();
+  // Resolve what the build system of the current app needs to build it
+  private buildContext(): BuildContext {
+    return {
+      buildDir: this.buildDir,
+      sdk: this.tgtSelector.getSelectedSDK(),
+      sdkModel: this.tgtSelector.getSelectedSDKModel(),
+      targetDirName: this.tgtSelector.getTargetBuildDirName(),
+      packageName: this.packageName,
+      useCase: this.currentApp?.selectedBuildUseCase,
+      variant: this.currentApp?.variants,
+    };
   }
 
-  // Build a Makefile app with the selected use case and variant
-  private makeBuildExec(): string {
-    let buildOpt: string = "";
-    if (this.currentApp) {
-      if (this.currentApp.selectedBuildUseCase?.name) {
-        // Handle Default cases
-        switch (this.currentApp.selectedBuildUseCase.name) {
-          case "release":
-            // Default release use-case requires no options
-            break;
-          case "debug":
-            // Check if this use-case name is defined in the manifest
-            if ((this.currentApp.buildUseCases) && ("debug" in this.currentApp.buildUseCases)) {
-              buildOpt = this.currentApp.selectedBuildUseCase.name;
-            }
-            else {
-            // Default debug use-case
-              buildOpt = "DEBUG=1";
-            }
-            break;
-          default:
-            // For other use cases, just use the name as the build option
-            buildOpt = this.currentApp.selectedBuildUseCase.name;
-        }
-      }
-
-      // Add build option for the selected variant
-      if (this.currentApp.variants && this.currentApp.variants.selected) {
-        buildOpt += " " + this.currentApp.variants.name + "=" + this.currentApp.variants.selected;
-      }
-    }
-
-    const exec = `docker exec ${getDockerUserOpt()} -it ${
-      this.containerName
-    } bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} -j ${buildOpt}'`;
-    return exec;
-  }
-
-  // Configure and build a CMake app with the device preset, the selected use case and variant
-  private cmakeBuildExec(): string {
-    let buildCmd: string;
+  // Run a script of the build system of the current app in the app container
+  private buildSystemExec(script: (buildSystem: BuildSystem, ctx: BuildContext) => string | undefined): string {
+    const buildSystem = getBuildSystem(this.currentApp?.buildSystem ?? "make");
+    let scriptStr: string | undefined;
     try {
-      buildCmd = cmakeBuildCommand(this.buildDir, this.tgtSelector.getTargetBuildDirName(), {
-        flags: this.currentApp?.selectedBuildUseCase?.flags ?? "",
-        variant: this.currentApp?.variants,
-      });
+      scriptStr = script(buildSystem, this.buildContext());
     }
     catch (error) {
       pushError(error instanceof Error ? error.message : String(error));
       return "";
     }
-    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && ${buildCmd}'`;
+    return scriptStr ? `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${scriptStr}'` : "";
   }
 
-  private rustBuildExec(): string {
-    const tgtBuildDir = this.tgtSelector.getTargetBuildDirName();
-    let debug: string = "";
-    if (this.currentApp?.selectedBuildUseCase?.name === "debug") {
-      debug = "--features debug";
-    }
-
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'cd ${
-      this.buildDir
-    } && cargo ledger build ${this.tgtSelector.getSelectedSDKModel()} -- ${debug} -Zunstable-options --artifact-dir=build/${tgtBuildDir}/bin && mv build/${tgtBuildDir}/bin/${
-
-      this.packageName
-    } build/${tgtBuildDir}/bin/app.elf && mv build/${tgtBuildDir}/bin/${
-      this.packageName
-    }.apdu build/${tgtBuildDir}/bin/app.apdu'`;
-    return exec;
+  private buildExec(): string {
+    return this.buildSystemExec((bs, ctx) => bs.build(ctx));
   }
 
   private cBuildFullExec(): string {
     // Full build: clean target then build (equivalent to clean + incremental build)
-    const cleanExec = this.cCleanTargetExec();
-    const buildExec = this.cBuildExec();
+    const cleanExec = this.cleanTargetExec();
+    const buildExec = this.buildExec();
     const separator = platform === "win32" ? ";" : "&&";
     const exec = `${cleanExec} ${separator} ${buildExec}`;
     return exec;
   }
 
   // Cleans all app build files (for the selected device model).
-  private cCleanTargetExec(): string {
-    return this.currentApp?.buildSystem === "cmake" ? this.cmakeCleanTargetExec() : this.makeCleanTargetExec();
-  }
-
-  private makeCleanTargetExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} clean_target'`;
-    return exec;
-  }
-
-  private cmakeCleanTargetExec(): string {
-    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${cmakeCleanTargetCommand(this.buildDir, this.tgtSelector.getTargetBuildDirName())}'`;
+  private cleanTargetExec(): string {
+    return this.buildSystemExec((bs, ctx) => bs.cleanTarget?.(ctx));
   }
 
   // Cleans all app build files (for all device models).
-  private cCleanAllExec(): string {
-    return this.currentApp?.buildSystem === "cmake" ? this.cmakeCleanAllExec() : this.makeCleanAllExec();
+  private cleanAllExec(): string {
+    return this.buildSystemExec((bs, ctx) => bs.cleanAll(ctx));
   }
 
-  private makeCleanAllExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'make -C ${this.buildDir} clean'`;
-    return exec;
-  }
-
-  private cmakeCleanAllExec(): string {
-    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${cmakeCleanAllCommand(this.buildDir)}'`;
-  }
-
-  private rustUpdateSdkExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'cd ${this.buildDir} && cargo update ledger_device_sdk'`;
-    return exec;
-  }
-
-  private rustCleanAllExec(): string {
-    // Cleans all app build files (for all device models).
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'cd ${this.buildDir} && cargo clean ; rm -rf build'`;
-    return exec;
+  private updateSdkExec(): string {
+    return this.buildSystemExec((bs, ctx) => bs.updateSdk?.(ctx));
   }
 
   private openDefaultTerminalExec(): string {

@@ -173,13 +173,3 @@ export function cmakeBuildCommand(buildDir: string, preset: string, options: CMa
     + `cmake --build --preset ${preset}`
   );
 }
-
-// Shell command removing the build directory of a preset
-export function cmakeCleanTargetCommand(buildDir: string, preset: string): string {
-  return `cd ${buildDir} && rm -rf build/${preset}`;
-}
-
-// Shell command removing the build directories of every preset
-export function cmakeCleanAllCommand(buildDir: string): string {
-  return `cd ${buildDir} && rm -rf build`;
-}

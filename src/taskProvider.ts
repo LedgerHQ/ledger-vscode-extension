@@ -8,7 +8,7 @@ import * as fg from "fast-glob";
 import { platform } from "node:process";
 import { getDockerUserOpt, getComposeServiceName } from "./containerManager";
 import { TargetSelector, specialAllDevice } from "./targetSelector";
-import { getSelectedApp, getVerboseTests, App, AppLanguage } from "./appSelector";
+import { getSelectedApp, getVerboseTests, getParallelTests, App, AppLanguage } from "./appSelector";
 import type { TaskSpec } from "./types";
 import { Webview } from "./webview/webviewProvider";
 import { pushError } from "./extension";
@@ -894,10 +894,22 @@ export class TaskProvider implements vscode.TaskProvider {
     return [testTarget, execQuotes];
   }
 
+  // Shell prefix and pytest option of a parallel run with pytest-xdist, empty when disabled
+  private parallelTestsOpts(): [string, string] {
+    if (!getParallelTests()) {
+      return ["", ""];
+    }
+    const raggerCheck = "python -c 'import sys, ragger; sys.exit(tuple(map(int, ragger.__version__.split(chr(46))[:2])) < (1, 49))'";
+    const prefix = `${raggerCheck} || { echo Parallel run needs ragger 1.49.0 or later; false; } && `
+      + "(pip show -q pytest-xdist >/dev/null 2>&1 || pip install -q pytest-xdist) && ";
+    return [prefix, "-n auto "];
+  }
+
   private functionalTestsExec(): string {
     let [testTarget, execQuotes] = this.getSelectedTests();
     const verboseOpt = getVerboseTests() ? "-s " : "";
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}source /opt/venv/bin/activate &&pytest ${testTarget} --tb=short -v ${verboseOpt}--device ${this.tgtSelector.getSelectedSpeculosModel()}${execQuotes}`;
+    const [parallelPrefix, parallelOpt] = this.parallelTestsOpts();
+    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}source /opt/venv/bin/activate && ${parallelPrefix}pytest ${testTarget} --tb=short -v ${verboseOpt}${parallelOpt}--device ${this.tgtSelector.getSelectedSpeculosModel()}${execQuotes}`;
     return exec;
   }
 
@@ -911,7 +923,8 @@ export class TaskProvider implements vscode.TaskProvider {
   private functionalTestsGoldenRunExec(): string {
     let [testTarget, execQuotes] = this.getSelectedTests();
     const verboseOpt = getVerboseTests() ? "-s " : "";
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}source /opt/venv/bin/activate && pytest ${testTarget} --tb=short -v ${verboseOpt}--device ${this.tgtSelector.getSelectedSpeculosModel()} --golden_run${execQuotes}`;
+    const [parallelPrefix, parallelOpt] = this.parallelTestsOpts();
+    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}source /opt/venv/bin/activate && ${parallelPrefix}pytest ${testTarget} --tb=short -v ${verboseOpt}${parallelOpt}--device ${this.tgtSelector.getSelectedSpeculosModel()} --golden_run${execQuotes}`;
     return exec;
   }
 

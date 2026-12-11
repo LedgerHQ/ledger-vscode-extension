@@ -20,6 +20,7 @@
   interface Props {
     testCases: TestCase[];
     verboseTests?: boolean;
+    parallelTests?: boolean;
     isRefreshing: boolean;
     refreshTests: () => void;
     sendSelectedTests: (testCases: TestCase[]) => void;
@@ -28,6 +29,7 @@
   let {
     testCases = $bindable([]),
     verboseTests = $bindable(false),
+    parallelTests = $bindable(false),
     isRefreshing,
     refreshTests,
     sendSelectedTests,
@@ -122,6 +124,16 @@
       Verbose output
     </span>
     <Switch bind:checked={verboseTests} />
+  </div>
+  <div
+    class="verbose-toggle-row"
+    title="Run Tests and Generate Snapshots with pytest-xdist (-n auto). Needs ragger 1.49.0 or later."
+  >
+    <span class="verbose-label">
+      <i class="codicon codicon-run-all"></i>
+      Parallel run
+    </span>
+    <Switch bind:checked={parallelTests} />
   </div>
   <div class="test-selector-header-inline">
     <span class="test-selector-title">

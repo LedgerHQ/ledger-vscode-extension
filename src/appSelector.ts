@@ -533,6 +533,16 @@ export function setVerboseTests(value: boolean) {
   verboseTests = value;
 }
 
+let parallelTests: boolean = false;
+
+export function getParallelTests(): boolean {
+  return parallelTests;
+}
+
+export function setParallelTests(value: boolean) {
+  parallelTests = value;
+}
+
 export function getAppList() {
   return appList;
 }

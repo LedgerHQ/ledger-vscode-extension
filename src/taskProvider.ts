@@ -11,6 +11,8 @@ import { TargetSelector, specialAllDevice } from "./targetSelector";
 import { getSelectedApp, getVerboseTests, App, AppLanguage } from "./appSelector";
 import type { TaskSpec } from "./types";
 import { Webview } from "./webview/webviewProvider";
+import { pushError } from "./extension";
+import { cmakeBuildCommand, cmakeCleanTargetCommand, cmakeCleanAllCommand } from "./cmake";
 import { debug } from "vscode";
 
 export type { TaskSpec };
@@ -518,6 +520,11 @@ export class TaskProvider implements vscode.TaskProvider {
   }
 
   private cBuildExec(): string {
+    return this.currentApp?.buildSystem === "cmake" ? this.cmakeBuildExec() : this.makeBuildExec();
+  }
+
+  // Build a Makefile app with the selected use case and variant
+  private makeBuildExec(): string {
     let buildOpt: string = "";
     if (this.currentApp) {
       if (this.currentApp.selectedBuildUseCase?.name) {
@@ -554,6 +561,22 @@ export class TaskProvider implements vscode.TaskProvider {
     return exec;
   }
 
+  // Configure and build a CMake app with the device preset, the selected use case and variant
+  private cmakeBuildExec(): string {
+    let buildCmd: string;
+    try {
+      buildCmd = cmakeBuildCommand(this.buildDir, this.tgtSelector.getTargetBuildDirName(), {
+        flags: this.currentApp?.selectedBuildUseCase?.flags ?? "",
+        variant: this.currentApp?.variants,
+      });
+    }
+    catch (error) {
+      pushError(error instanceof Error ? error.message : String(error));
+      return "";
+    }
+    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && ${buildCmd}'`;
+  }
+
   private rustBuildExec(): string {
     const tgtBuildDir = this.tgtSelector.getTargetBuildDirName();
     let debug: string = "";
@@ -581,16 +604,32 @@ export class TaskProvider implements vscode.TaskProvider {
     return exec;
   }
 
+  // Cleans all app build files (for the selected device model).
   private cCleanTargetExec(): string {
-    // Cleans all app build files (for the selected device model).
+    return this.currentApp?.buildSystem === "cmake" ? this.cmakeCleanTargetExec() : this.makeCleanTargetExec();
+  }
+
+  private makeCleanTargetExec(): string {
     const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} clean_target'`;
     return exec;
   }
 
+  private cmakeCleanTargetExec(): string {
+    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${cmakeCleanTargetCommand(this.buildDir, this.tgtSelector.getTargetBuildDirName())}'`;
+  }
+
+  // Cleans all app build files (for all device models).
   private cCleanAllExec(): string {
-    // Cleans all app build files (for all device models).
+    return this.currentApp?.buildSystem === "cmake" ? this.cmakeCleanAllExec() : this.makeCleanAllExec();
+  }
+
+  private makeCleanAllExec(): string {
     const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'make -C ${this.buildDir} clean'`;
     return exec;
+  }
+
+  private cmakeCleanAllExec(): string {
+    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${cmakeCleanAllCommand(this.buildDir)}'`;
   }
 
   private rustUpdateSdkExec(): string {

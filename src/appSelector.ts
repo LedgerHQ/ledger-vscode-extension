@@ -10,6 +10,7 @@ import { TaskProvider } from "./taskProvider";
 import { LedgerDevice, TargetSelector } from "./targetSelector";
 import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
+import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -23,6 +24,8 @@ type AppType = "manifest" | "legacyManifest" | "makefile";
 const validLanguages = ["rust", "c"] as const;
 // Define the AppLanguage type
 export type AppLanguage = (typeof validLanguages)[number];
+// Build system of an app: make or cmake for a C app, cargo for a Rust app
+export type BuildSystem = "make" | "cmake" | "cargo";
 
 export interface TestDependency {
   gitRepoUrl: string;
@@ -35,6 +38,8 @@ export interface TestUseCase {
 }
 export interface BuildUseCase {
   name: string;
+  // Make variable assignments of the use case, e.g. "DEBUG=1"
+  flags: string;
 }
 export interface VariantList {
   name: string;
@@ -49,6 +54,7 @@ export interface App {
   containerName: string;
   buildDirPath: string;
   language: AppLanguage;
+  buildSystem: BuildSystem;
   // If the manifest has a pytest_directory property, it is parsed here
   functionalTestsDir?: string;
   // If the app has a functional tests directory, the tests list is parsed here
@@ -204,6 +210,9 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
   let buildUseCases = undefined;
   let variants = undefined;
   let buildDirPath = "./";
+  let buildSystem: BuildSystem = "make";
+  let cmakeVariantParam = "";
+  let cmakeVariants: string[] = [];
   let found = true;
 
   try {
@@ -223,7 +232,20 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
         let tomlContent = toml.parse(fileContent);
         [appLanguage, buildDirPath, compatibleDevices, testsDir, testsUseCases, buildUseCases] = parseManifest(tomlContent);
         if (appLanguage === "c") {
-          appName = getAppName(folderUri.fsPath);
+          const hostBuildDirPath = path.resolve(appFolderUri.fsPath, buildDirPath);
+          // A Makefile app takes precedence over CMake
+          const cmakeInfo = isMakefileApp(hostBuildDirPath)
+            ? undefined
+            : detectCMakeApp(hostBuildDirPath, () => getCMakeListInfo(folderUri.fsPath, buildDirPath));
+          if (cmakeInfo) {
+            buildSystem = "cmake";
+            appName = cmakeInfo.name;
+            cmakeVariantParam = cmakeInfo.variantParam;
+            cmakeVariants = cmakeInfo.variants;
+          }
+          else {
+            appName = getAppName(folderUri.fsPath);
+          }
           vscode.commands.executeCommand("setContext", "ledgerDevTools.showSelectBuildMode", true);
         }
         else {
@@ -269,7 +291,10 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
   // Add the app to the list
   if (found) {
     if (appLanguage === "c") {
-      variants = getAppVariants(folderUri.fsPath, appName, appFolderUri);
+      variants
+        = buildSystem === "cmake"
+          ? getCMakeAppVariants(cmakeVariantParam, cmakeVariants, appName, appFolderUri)
+          : getAppVariants(folderUri.fsPath, appName, appFolderUri);
       if (variants.values.length > 1) {
         vscode.commands.executeCommand("setContext", "ledgerDevTools.showSelectVariant", true);
       }
@@ -278,11 +303,12 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
       }
     }
     else {
+      buildSystem = "cargo";
       vscode.commands.executeCommand("setContext", "ledgerDevTools.showSelectVariant", false);
     }
     // Log all found fields
     console.log(
-      `Found app '${appName}' in folder '${appFolderName}' with buildDirPath '${buildDirPath}' and language '${appLanguage}'`,
+      `Found app '${appName}' in folder '${appFolderName}' with buildDirPath '${buildDirPath}', language '${appLanguage}' and build system '${buildSystem}'`,
     );
 
     // Retrieve last use case name from settings
@@ -295,6 +321,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
       containerName: containerName,
       buildDirPath: buildDirPath,
       language: appLanguage,
+      buildSystem: buildSystem,
       functionalTestsDir: testsDir,
       compatibleDevices: compatibleDevices,
       packageName: packageName,
@@ -622,6 +649,25 @@ function manifestDevicesToLedgerDevices(manifestDevices: string): LedgerDevice[]
     });
 }
 
+// Returns true if the folder holds a Makefile including the SDK Makefile.defines
+function isMakefileApp(buildDir: string): boolean {
+  const makefile = path.join(buildDir, "Makefile");
+  return fs.existsSync(makefile) && fs.readFileSync(makefile, "utf-8").includes(C_APP_DETECTION_STRING);
+}
+
+/**
+ * Get the variants of a CMake app, and restore the last selected one.
+ * By default, as for a Makefile app: the variant named as the app, else the first variant.
+ */
+function getCMakeAppVariants(variantParam: string, values: string[], appName: string, folderUri: vscode.Uri): VariantList {
+  let selected = getSetting("selectedVariant", folderUri) as string;
+  if (!selected || !values.includes(selected)) {
+    selected = values.find(value => value.toLowerCase() === appName.toLowerCase()) ?? values[0];
+    updateSetting("selectedVariant", selected, folderUri);
+  }
+  return { name: variantParam, selected: selected, values: values };
+}
+
 // Get the app name (for C apps)
 function getAppName(appdir: string): string {
   let optionsExecSync: cp.ExecSyncOptions = { stdio: "pipe", encoding: "utf-8" };
@@ -637,6 +683,24 @@ function getAppName(appdir: string): string {
   // BOLOS_SDK value doesn't impact the APPNAME
   let cleanCmd: string = `docker run ${getDockerUserOpt()} --rm -v '${appdir}:/app' ${image} bash -c "BOLOS_SDK=/opt/stax-secure-sdk make listinfo | grep ${C_APP_NAME_MAKEFILE_VAR}| cut -d'=' -f2"`;
   return cp.execSync(cleanCmd, optionsExecSync).toString().trim();
+}
+
+// Get the CMake app name and variants from a configure in a throwaway container (for CMake C apps)
+function getCMakeListInfo(appdir: string, buildDirPath: string): string {
+  let optionsExecSync: cp.ExecSyncOptions = { stdio: "pipe", encoding: "utf-8" };
+  // If platform is windows, set shell to powershell for cp exec.
+  if (platform === "win32") {
+    let shell: string = "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    optionsExecSync.shell = shell;
+  }
+
+  const conf = vscode.workspace.getConfiguration("ledgerDevTools");
+  const image = conf.get<string>("dockerImage") || "";
+
+  // As for a Makefile app, the Stax SDK and preset give the default name and the variants list
+  const listCmd = `export BOLOS_SDK=/opt/stax-secure-sdk && cd ${buildDirPath} && ${cmakeListInfoCommand("stax")}`;
+  const cmd = `docker run ${getDockerUserOpt()} --rm -v '${appdir}:/app' -w /app ${image} bash -c '${listCmd}'`;
+  return cp.execSync(cmd, optionsExecSync).toString();
 }
 
 // Get the app build use cases
@@ -926,6 +990,7 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
   let useCaseFlags: string = "";
   let buildUseCase: BuildUseCase = {
     name: "release",
+    flags: "",
   };
   buildUseCases.push(buildUseCase);
 
@@ -933,10 +998,11 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
   if (useCasesSection) {
     const useCases = Object.keys(useCasesSection);
     for (let useCase of useCases) {
+      useCaseFlags = getPropertyOrThrow(useCasesSection, useCase);
       let buildUseCase: BuildUseCase = {
         name: useCase,
+        flags: useCaseFlags,
       };
-      useCaseFlags = getPropertyOrThrow(useCasesSection, useCase);
       if (buildUseCase.name === "debug") {
         // A use case with name 'debug' exists in the manifest
         debugNameFound = true;
@@ -950,6 +1016,7 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
   if (debugNameFound === false) {
     let buildUseCase: BuildUseCase = {
       name: "debug",
+      flags: "DEBUG=1",
     };
     // Insert the debug use case at index 1 (after release and before application defined use cases)
     buildUseCases.splice(1, 0, buildUseCase);
@@ -1017,14 +1084,29 @@ export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, 
               // Build the app for all supported targets
               let buildCommand = "";
               let target = targetSelector.getSelectedTarget();
-              targetSelector.getTargetsArray().forEach((target) => {
+              try {
+                targetSelector.getTargetsArray().forEach((target) => {
+                  targetSelector.setSelectedTarget(target);
+                  const depBuildDir = path.posix.join(depFolderPath, depApp!.buildDirPath);
+                  if (depApp!.buildSystem === "cmake") {
+                    const depBuildCmd = cmakeBuildCommand(depBuildDir, targetSelector.getTargetBuildDirName(), {
+                      flags: depAppBuildUseCase!.flags,
+                      variant: depApp!.variants,
+                    });
+                    buildCommand += `export BOLOS_SDK=$(echo ${targetSelector.getSelectedSDK()}) && (${depBuildCmd}) ; `;
+                  }
+                  else {
+                    buildCommand += `export BOLOS_SDK=$(echo ${targetSelector.getSelectedSDK()}) && make -C ${depBuildDir} -j ${depAppBuildUseCase!.name} ; `;
+                  }
+                });
+              }
+              catch (error) {
+                pushError(`Build of test use case ${dep.useCase} dependency ${depApp!.folderName} failed. ${error}`);
+                return;
+              }
+              finally {
                 targetSelector.setSelectedTarget(target);
-                buildCommand += `export BOLOS_SDK=$(echo ${targetSelector.getSelectedSDK()}) && make -C ${path.posix.join(
-                  depFolderPath,
-                  depApp!.buildDirPath,
-                )} -j ${depAppBuildUseCase!.name} ; `;
-              });
-              targetSelector.setSelectedTarget(target);
+              }
 
               let execBuildCommand = `docker exec ${getDockerUserOpt()} ${selectedApp!.containerName} bash -c '${buildCommand}'`;
 

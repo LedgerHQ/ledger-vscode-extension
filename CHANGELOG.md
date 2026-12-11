@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.7.0]
 
+### Added
+
+* Support C apps built with CMake (SDK `ledger_app()` function and presets): build, clean, use cases, variants and test dependencies.
+
 ### Fixed
 
 * Fix the extension tests launch on macOS with VS Code 1.110 and later.

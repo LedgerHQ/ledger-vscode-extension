@@ -11,6 +11,7 @@ import { LedgerDevice, TargetSelector } from "./targetSelector";
 import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
+import { UnitTests, detectUnitTests } from "./unitTests";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -57,6 +58,8 @@ export interface App {
   buildSystem: BuildSystem;
   // If the manifest has a pytest_directory property, it is parsed here
   functionalTestsDir?: string;
+  // Unit tests of a C app, if any
+  unitTests?: UnitTests;
   // If the app has a functional tests directory, the tests list is parsed here
   functionalTestsList?: string[];
   selectedTests?: string[];
@@ -213,6 +216,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
   let buildSystem: BuildSystem = "make";
   let cmakeVariantParam = "";
   let cmakeVariants: string[] = [];
+  let unitTests: UnitTests | undefined = undefined;
   let found = true;
 
   try {
@@ -246,6 +250,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
           else {
             appName = getAppName(folderUri.fsPath);
           }
+          unitTests = detectUnitTests(appFolderUri.fsPath, buildDirPath, getProperty(tomlContent, "tests.unit_directory"));
           vscode.commands.executeCommand("setContext", "ledgerDevTools.showSelectBuildMode", true);
         }
         else {
@@ -323,6 +328,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
       language: appLanguage,
       buildSystem: buildSystem,
       functionalTestsDir: testsDir,
+      unitTests: unitTests,
       compatibleDevices: compatibleDevices,
       packageName: packageName,
       testsUseCases: testsUseCases,

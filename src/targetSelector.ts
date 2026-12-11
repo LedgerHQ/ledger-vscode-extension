@@ -202,6 +202,15 @@ export class TargetSelector {
     return this.selectedSDK;
   }
 
+  // SDK of the selected device, or of the first compatible device when 'All' is selected
+  public getAnySDK(): string {
+    if (this.selectedTarget !== specialAllDevice) {
+      return this.selectedSDK;
+    }
+    const firstDevice = this.targetsArray.find(t => t !== specialAllDevice) as LedgerDevice | undefined;
+    return firstDevice ? targetSDKs[firstDevice] : "";
+  }
+
   public getSelectedSpeculosModel() {
     return this.selectedSpeculosModel;
   }

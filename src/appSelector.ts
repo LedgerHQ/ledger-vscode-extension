@@ -1027,25 +1027,26 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
 export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, clean: boolean = false) {
   const testDepDir = ".test_dependencies";
   let optionsExec: cp.ExecOptions = { cwd: selectedApp!.folderUri.fsPath, windowsHide: true };
-  let optionsExecSync: cp.ExecSyncOptions = { cwd: selectedApp!.folderUri.fsPath, stdio: "inherit", windowsHide: true };
   // If platform is windows, set shell to powershell for cp exec.
   if (platform === "win32") {
-    let shell = "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
-    optionsExec.shell = shell;
-    optionsExecSync.shell = shell;
+    optionsExec.shell = "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
   }
+  // Run a bash script in the app container, without a host shell; args are passed as $1, $2, ...
+  const dockerExecScript = (script: string, args: string[]) =>
+    cp.execFileSync(
+      "docker",
+      ["exec", ...getDockerUserOpt().split(" "), selectedApp!.containerName, "bash", "-c", script, "bash", ...args],
+      { cwd: selectedApp!.folderUri.fsPath, stdio: "inherit", windowsHide: true },
+    );
   // If the app has a functional tests directory and test use cases defined in the manifest with dependencies, clone the dependencies and build them.
   if (selectedApp && selectedApp.selectedTestUseCase && selectedApp.functionalTestsDir) {
     const testDepDirPath = path.posix.join(selectedApp.functionalTestsDir, testDepDir);
     // Clean the test dependencies folder if it exists and the clean flag is set
     if (clean) {
-      let cleanCmd = `docker exec ${getDockerUserOpt()} ${
-        selectedApp!.containerName
-      } bash -c "if [ -d '${testDepDirPath}' ]; then rm -rf ${testDepDirPath}; fi"`;
       try {
         vscode.commands.executeCommand("setContext", "ledgerDevTools.showRebuildTestUseCaseDeps", false);
         vscode.commands.executeCommand("setContext", "ledgerDevTools.showrebuildTestUseCaseDepsSpin", true);
-        cp.execSync(cleanCmd, optionsExecSync);
+        dockerExecScript("if [ -d \"$1\" ]; then rm -rf -- \"$1\"; fi", [testDepDirPath]);
       }
       catch (error) {
         pushError(`Clean of test dependencies failed. ${error}`);
@@ -1058,13 +1059,11 @@ export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, 
       selectedApp.selectedTestUseCase.dependencies.forEach((dep) => {
         let depFolderName = path.basename(dep.gitRepoUrl, ".git") + "-" + dep.useCase;
         let depFolderPath = path.posix.join(testDepDirPath, depFolderName);
-        let gitCloneCommand = `git clone ${dep.gitRepoUrl} --branch ${dep.gitRepoRef} ${depFolderPath}`;
-        let execGitCloneCommand = `docker exec ${getDockerUserOpt()} ${
-          selectedApp!.containerName
-        } bash -c "if [ ! -d '${depFolderPath}' ]; then ${gitCloneCommand}; fi"`;
-
         try {
-          cp.execSync(execGitCloneCommand, optionsExecSync);
+          dockerExecScript(
+            "if [ ! -d \"$1\" ]; then git clone --branch \"$3\" -- \"$2\" \"$1\"; fi",
+            [depFolderPath, dep.gitRepoUrl, dep.gitRepoRef],
+          );
         }
         catch (error) {
           pushError(`Git clone of test dependency ${depFolderName} failed. ${error}`);

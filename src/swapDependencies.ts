@@ -63,9 +63,10 @@ export function getGithubToken(): string | undefined {
 }
 
 async function github(apiPath: string, token: string | undefined, accept = "application/vnd.github+json"): Promise<Response> {
-  const headers: Record<string, string> = { Accept: accept };
+  const headers = new Headers();
+  headers.set("Accept", accept);
   if (token) {
-    headers.Authorization = `Bearer ${token}`;
+    headers.set("Authorization", `Bearer ${token}`);
   }
   return fetch(`https://api.github.com/${apiPath}`, { headers });
 }

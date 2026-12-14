@@ -54,3 +54,9 @@ export function buildPytestChain(targets: PytestTargets, baseArgs: string): stri
   }
   return parts.length > 0 ? parts.join(" && ") : NO_TEST_SELECTED_COMMAND;
 }
+
+// Selection the tasks use after a tests list refresh. Without restored selection the webview selects
+// every test: so must the tasks, which read `undefined` as "all tests". Old IDs must not stay.
+export function selectedTestsAfterRefresh(restored: string[]): string[] | undefined {
+  return restored.length > 0 ? restored : undefined;
+}

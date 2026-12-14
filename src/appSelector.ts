@@ -12,6 +12,7 @@ import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
 import { SwapDependency, downloadSwapDependencies } from "./swapDependencies";
+import { selectedTestsAfterRefresh } from "./pytestTargets";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -973,8 +974,8 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
   const list = [...standaloneList, ...swapList];
   const selected = [...standaloneSelected, ...swapSelected];
   // Keep the restored selection of both lists, the tasks read it from here.
-  if (selected.length > 0 && selectedApp) {
-    selectedApp.selectedTests = selected;
+  if (selectedApp) {
+    selectedApp.selectedTests = selectedTestsAfterRefresh(selected);
   }
   webView?.refresh({ testCases: { list, selected } });
 }

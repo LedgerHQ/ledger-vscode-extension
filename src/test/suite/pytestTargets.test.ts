@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { buildPytestChain, splitSelectedTests } from "../../pytestTargets";
+import { buildPytestChain, selectedTestsAfterRefresh, splitSelectedTests } from "../../pytestTargets";
 
 const STANDALONE = "tests/standalone";
 const SWAP = "tests/swap";
@@ -105,5 +105,13 @@ suite("Pytest targets", () => {
     const targets = splitSelectedTests([], "tests/standalone", "tests/swap");
     assert.deepStrictEqual(targets, { standalone: "", swap: "" });
     assert.strictEqual(buildPytestChain(targets, "--tb=short"), "echo 'No test selected'");
+  });
+
+  test("selectedTestsAfterRefresh keeps the restored selection", () => {
+    assert.deepStrictEqual(selectedTestsAfterRefresh(["tests/swap/test_a.py::test_x"]), ["tests/swap/test_a.py::test_x"]);
+  });
+
+  test("selectedTestsAfterRefresh selects all tests when nothing is restored", () => {
+    assert.strictEqual(selectedTestsAfterRefresh([]), undefined);
   });
 });

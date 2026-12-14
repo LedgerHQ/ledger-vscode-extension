@@ -40,7 +40,10 @@ export function splitSelectedTests(
   return { standalone: normDir ?? "", swap: normSwapDir ?? "" };
 }
 
-// Chain one pytest invocation per non-empty target.
+// Shell command printed when no test is selected, so that the task ends without running any test.
+export const NO_TEST_SELECTED_COMMAND = "echo 'No test selected'";
+
+// Chain one pytest invocation per non-empty target. Without any target, no test runs.
 export function buildPytestChain(targets: PytestTargets, baseArgs: string): string {
   const parts: string[] = [];
   if (targets.standalone) {
@@ -49,5 +52,5 @@ export function buildPytestChain(targets: PytestTargets, baseArgs: string): stri
   if (targets.swap) {
     parts.push(`pytest ${targets.swap} ${baseArgs}`);
   }
-  return parts.join(" && ");
+  return parts.length > 0 ? parts.join(" && ") : NO_TEST_SELECTED_COMMAND;
 }

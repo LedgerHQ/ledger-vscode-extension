@@ -97,7 +97,13 @@ suite("Pytest targets", () => {
     );
   });
 
-  test("buildPytestChain returns an empty chain without targets", () => {
-    assert.strictEqual(buildPytestChain({ standalone: "", swap: "" }, "--tb=short"), "");
+  test("buildPytestChain prints a message and runs no test without targets", () => {
+    assert.strictEqual(buildPytestChain({ standalone: "", swap: "" }, "--tb=short"), "echo 'No test selected'");
+  });
+
+  test("deselecting every test targets nothing, so the chain runs no test", () => {
+    const targets = splitSelectedTests([], "tests/standalone", "tests/swap");
+    assert.deepStrictEqual(targets, { standalone: "", swap: "" });
+    assert.strictEqual(buildPytestChain(targets, "--tb=short"), "echo 'No test selected'");
   });
 });

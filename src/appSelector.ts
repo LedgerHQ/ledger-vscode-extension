@@ -10,7 +10,8 @@ import { TaskProvider } from "./taskProvider";
 import { LedgerDevice, TargetSelector } from "./targetSelector";
 import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
-import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
+import { BuildSystemName, getBuildSystem } from "./buildSystem";
+import { detectCMakeApp, cmakeListInfoCommand } from "./cmake";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -24,8 +25,6 @@ type AppType = "manifest" | "legacyManifest" | "makefile";
 const validLanguages = ["rust", "c"] as const;
 // Define the AppLanguage type
 export type AppLanguage = (typeof validLanguages)[number];
-// Build system of an app: make or cmake for a C app, cargo for a Rust app
-export type BuildSystem = "make" | "cmake" | "cargo";
 
 export interface TestDependency {
   gitRepoUrl: string;
@@ -54,7 +53,7 @@ export interface App {
   containerName: string;
   buildDirPath: string;
   language: AppLanguage;
-  buildSystem: BuildSystem;
+  buildSystem: BuildSystemName;
   // If the manifest has a pytest_directory property, it is parsed here
   functionalTestsDir?: string;
   // If the app has a functional tests directory, the tests list is parsed here
@@ -210,7 +209,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
   let buildUseCases = undefined;
   let variants = undefined;
   let buildDirPath = "./";
-  let buildSystem: BuildSystem = "make";
+  let buildSystem: BuildSystemName = "make";
   let cmakeVariantParam = "";
   let cmakeVariants: string[] = [];
   let found = true;
@@ -1088,16 +1087,15 @@ export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, 
                 targetSelector.getTargetsArray().forEach((target) => {
                   targetSelector.setSelectedTarget(target);
                   const depBuildDir = path.posix.join(depFolderPath, depApp!.buildDirPath);
-                  if (depApp!.buildSystem === "cmake") {
-                    const depBuildCmd = cmakeBuildCommand(depBuildDir, targetSelector.getTargetBuildDirName(), {
-                      flags: depAppBuildUseCase!.flags,
-                      variant: depApp!.variants,
-                    });
-                    buildCommand += `export BOLOS_SDK=$(echo ${targetSelector.getSelectedSDK()}) && (${depBuildCmd}) ; `;
-                  }
-                  else {
-                    buildCommand += `export BOLOS_SDK=$(echo ${targetSelector.getSelectedSDK()}) && make -C ${depBuildDir} -j ${depAppBuildUseCase!.name} ; `;
-                  }
+                  const depBuildScript = getBuildSystem(depApp!.buildSystem).build({
+                    buildDir: depBuildDir,
+                    sdk: targetSelector.getSelectedSDK(),
+                    sdkModel: targetSelector.getSelectedSDKModel(),
+                    targetDirName: targetSelector.getTargetBuildDirName(),
+                    useCase: depAppBuildUseCase,
+                    variant: depApp!.variants,
+                  });
+                  buildCommand += `(${depBuildScript}) ; `;
                 });
               }
               catch (error) {

@@ -10,8 +10,6 @@ export type AppLanguage = (typeof validLanguages)[number];
 // Task types
 type CustomTaskFunction = () => void;
 export type ExecBuilder = () => string | [string, CustomTaskFunction];
-export type TaskTargetLanguage = AppLanguage | "Both";
-export type BuilderForLanguage = Partial<Record<TaskTargetLanguage, ExecBuilder>>;
 
 export type TaskState = "enabled" | "disabled" | "unavailable";
 export type BehaviorWhenAllTargetsSelected = "enable" | "disable" | "executeForEveryTarget";
@@ -22,7 +20,9 @@ export interface TaskSpec {
   label?: string;
   toolTip?: string;
   icon?: string;
-  builders: BuilderForLanguage;
+  builder: ExecBuilder;
+  // Returns false when the current app cannot run the task. The task is then unavailable.
+  isSupported?: () => boolean;
   dependsOn?: ExecBuilder;
   state: TaskState;
   allSelectedBehavior: BehaviorWhenAllTargetsSelected;

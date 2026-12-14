@@ -12,7 +12,7 @@ import { getSelectedApp, getVerboseTests, App, AppLanguage } from "./appSelector
 import type { TaskSpec } from "./types";
 import { Webview } from "./webview/webviewProvider";
 import { pushError } from "./extension";
-import { cmakeBuildCommand, cmakeCleanTargetCommand, cmakeCleanAllCommand } from "./cmake";
+import { BuildContext, BuildSystem, getBuildSystem } from "./buildSystem";
 import { debug } from "vscode";
 
 export type { TaskSpec };
@@ -123,7 +123,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tools",
       name: "Update Container",
       icon: "desktop-download",
-      builders: { ["Both"]: this.runDevToolsImageExec },
+      builder: this.runDevToolsImageExec,
       toolTip: "Update docker container (pull image and restart container)",
       state: "enabled",
       allSelectedBehavior: "enable",
@@ -132,7 +132,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tools",
       name: "Create Container",
       icon: "vm",
-      builders: { ["Both"]: this.createContainerExec },
+      builder: this.createContainerExec,
       toolTip: "Create docker container from existing local image (without pulling)",
       state: "enabled",
       allSelectedBehavior: "enable",
@@ -141,7 +141,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tools",
       name: "Open Terminal",
       icon: "terminal",
-      builders: { ["Both"]: this.openDefaultTerminalExec },
+      builder: this.openDefaultTerminalExec,
       toolTip: "Open terminal in container with default configuration",
       state: "enabled",
       allSelectedBehavior: "enable",
@@ -151,7 +151,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tools",
       name: "Open Compose Terminal",
       icon: "terminal-bash",
-      builders: { ["Both"]: this.openComposeTerminalExec },
+      builder: this.openComposeTerminalExec,
       toolTip: "Open terminal in container with 'docker-compose.yml' configuration",
       state: "disabled",
       allSelectedBehavior: "disable",
@@ -160,7 +160,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Build App",
       icon: "tools",
-      builders: { ["c"]: this.cBuildExec, ["rust"]: this.rustBuildExec },
+      builder: this.buildExec,
       toolTip: "Build app incrementally (faster, only rebuilds changed files)",
       state: "enabled",
       allSelectedBehavior: "executeForEveryTarget",
@@ -170,7 +170,8 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Clean & Build",
       icon: "sync",
-      builders: { ["c"]: this.cBuildFullExec },
+      builder: this.cBuildFullExec,
+      isSupported: () => this.currentBuildSystem().cleanTarget !== undefined,
       toolTip: "Clean and build application from scratch (guarantees fresh build)",
       state: "enabled",
       allSelectedBehavior: "executeForEveryTarget",
@@ -179,7 +180,8 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Update Rust SDK",
       icon: "cloud-download",
-      builders: { ["rust"]: this.rustUpdateSdkExec },
+      builder: this.updateSdkExec,
+      isSupported: () => this.currentBuildSystem().updateSdk !== undefined,
       toolTip: "Update ledger_device_sdk to the latest version in Cargo.lock",
       state: "enabled",
       allSelectedBehavior: "enable",
@@ -188,7 +190,8 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Clean Target Build",
       icon: "trash",
-      builders: { ["c"]: this.cCleanTargetExec },
+      builder: this.cleanTargetExec,
+      isSupported: () => this.currentBuildSystem().cleanTarget !== undefined,
       toolTip: "Clean the app build files for the selected target",
       state: "enabled",
       allSelectedBehavior: "disable",
@@ -197,7 +200,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Build",
       name: "Clean All Builds",
       icon: "clear-all",
-      builders: { ["c"]: this.cCleanAllExec, ["rust"]: this.rustCleanAllExec },
+      builder: this.cleanAllExec,
       toolTip: "Clean the app build files for all targets",
       state: "enabled",
       allSelectedBehavior: "enable",
@@ -206,7 +209,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Emulator",
       name: "Run with Emulator",
       icon: "play",
-      builders: { ["Both"]: this.runInSpeculosExec },
+      builder: this.runInSpeculosExec,
       toolTip: "Run app with emulator (Speculos)",
       state: "enabled",
       allSelectedBehavior: "disable",
@@ -216,7 +219,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Emulator",
       name: "Kill Emulator",
       icon: "debug-stop",
-      builders: { ["Both"]: this.killSpeculosExec },
+      builder: this.killSpeculosExec,
       toolTip: "Kill emulator (Speculos) instance",
       state: "enabled",
       allSelectedBehavior: "disable",
@@ -225,7 +228,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tests",
       name: "Run Tests",
       icon: "beaker",
-      builders: { ["Both"]: this.functionalTestsExec },
+      builder: this.functionalTestsExec,
       dependsOn: this.functionalTestsRequirementsExec,
       toolTip: "Run Python functional tests (with Qt display disabled)",
       state: "enabled",
@@ -236,7 +239,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tests",
       name: "Tests with Display",
       icon: "eye",
-      builders: { ["Both"]: this.functionalTestsDisplayExec },
+      builder: this.functionalTestsDisplayExec,
       dependsOn: this.functionalTestsRequirementsExec,
       toolTip: "Run Python functional tests (with Qt display enabled)",
       state: "enabled",
@@ -246,7 +249,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tests",
       name: "Tests on Device",
       icon: "device-mobile",
-      builders: { ["Both"]: this.functionalTestsDisplayOnDeviceExec },
+      builder: this.functionalTestsDisplayOnDeviceExec,
       dependsOn: this.functionalTestsRequirementsExec,
       toolTip: "Run Python functional tests (with Qt display enabled) on real device",
       state: "enabled",
@@ -256,7 +259,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tests",
       name: "Generate Snapshots",
       icon: "file-media",
-      builders: { ["Both"]: this.functionalTestsGoldenRunExec },
+      builder: this.functionalTestsGoldenRunExec,
       dependsOn: this.functionalTestsRequirementsExec,
       toolTip:
         "Run Python functional tests with '--golden_run' option to generate golden snapshots. They are used during tests runs to check what should be displayed on the device screen",
@@ -267,7 +270,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Device",
       name: "Load on Device",
       icon: "cloud-upload",
-      builders: { ["Both"]: this.appLoadExec },
+      builder: this.appLoadExec,
       dependsOn: this.appLoadRequirementsExec,
       toolTip: "Load app on a physical device",
       state: "enabled",
@@ -278,7 +281,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Device",
       name: "Delete App from Device",
       icon: "trash",
-      builders: { ["Both"]: this.appDeleteExec },
+      builder: this.appDeleteExec,
       dependsOn: this.appLoadRequirementsExec,
       toolTip: "Delete app from a physical device",
       state: "enabled",
@@ -288,7 +291,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Device",
       name: "Quick Device Setup",
       icon: "zap",
-      builders: { ["Both"]: this.deviceOnboardingExec },
+      builder: this.deviceOnboardingExec,
       dependsOn: this.appLoadRequirementsExec,
       toolTip: "Automatic initial device setup with pre-defined test seed and PIN",
       state: "enabled",
@@ -298,7 +301,7 @@ export class TaskProvider implements vscode.TaskProvider {
       group: "Tools",
       name: "Enforcer Checks",
       icon: "checklist",
-      builders: { ["Both"]: this.runGuidelineEnforcer },
+      builder: this.runGuidelineEnforcer,
       toolTip:
         "Run Guideline Enforcer checks. These checks are also run in the app's repository CI and must pass before the app can be deployed.",
       state: "enabled",
@@ -519,128 +522,62 @@ export class TaskProvider implements vscode.TaskProvider {
     return exec;
   }
 
-  private cBuildExec(): string {
-    return this.currentApp?.buildSystem === "cmake" ? this.cmakeBuildExec() : this.makeBuildExec();
+  // Resolve what the build system of the current app needs to build it
+  private buildContext(): BuildContext {
+    return {
+      buildDir: this.buildDir,
+      sdk: this.tgtSelector.getSelectedSDK(),
+      sdkModel: this.tgtSelector.getSelectedSDKModel(),
+      targetDirName: this.tgtSelector.getTargetBuildDirName(),
+      packageName: this.packageName,
+      useCase: this.currentApp?.selectedBuildUseCase,
+      variant: this.currentApp?.variants,
+    };
   }
 
-  // Build a Makefile app with the selected use case and variant
-  private makeBuildExec(): string {
-    let buildOpt: string = "";
-    if (this.currentApp) {
-      if (this.currentApp.selectedBuildUseCase?.name) {
-        // Handle Default cases
-        switch (this.currentApp.selectedBuildUseCase.name) {
-          case "release":
-            // Default release use-case requires no options
-            break;
-          case "debug":
-            // Check if this use-case name is defined in the manifest
-            if ((this.currentApp.buildUseCases) && ("debug" in this.currentApp.buildUseCases)) {
-              buildOpt = this.currentApp.selectedBuildUseCase.name;
-            }
-            else {
-            // Default debug use-case
-              buildOpt = "DEBUG=1";
-            }
-            break;
-          default:
-            // For other use cases, just use the name as the build option
-            buildOpt = this.currentApp.selectedBuildUseCase.name;
-        }
-      }
-
-      // Add build option for the selected variant
-      if (this.currentApp.variants && this.currentApp.variants.selected) {
-        buildOpt += " " + this.currentApp.variants.name + "=" + this.currentApp.variants.selected;
-      }
-    }
-
-    const exec = `docker exec ${getDockerUserOpt()} -it ${
-      this.containerName
-    } bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} -j ${buildOpt}'`;
-    return exec;
+  private currentBuildSystem(): BuildSystem {
+    return getBuildSystem(this.currentApp?.buildSystem ?? "make");
   }
 
-  // Configure and build a CMake app with the device preset, the selected use case and variant
-  private cmakeBuildExec(): string {
-    let buildCmd: string;
+  // Run a script of the build system of the current app in the app container
+  private buildSystemExec(script: (buildSystem: BuildSystem, ctx: BuildContext) => string | undefined): string {
+    const buildSystem = this.currentBuildSystem();
+    let scriptStr: string | undefined;
     try {
-      buildCmd = cmakeBuildCommand(this.buildDir, this.tgtSelector.getTargetBuildDirName(), {
-        flags: this.currentApp?.selectedBuildUseCase?.flags ?? "",
-        variant: this.currentApp?.variants,
-      });
+      scriptStr = script(buildSystem, this.buildContext());
     }
     catch (error) {
       pushError(error instanceof Error ? error.message : String(error));
       return "";
     }
-    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && ${buildCmd}'`;
+    return scriptStr ? `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${scriptStr}'` : "";
   }
 
-  private rustBuildExec(): string {
-    const tgtBuildDir = this.tgtSelector.getTargetBuildDirName();
-    let debug: string = "";
-    if (this.currentApp?.selectedBuildUseCase?.name === "debug") {
-      debug = "--features debug";
-    }
-
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'cd ${
-      this.buildDir
-    } && cargo ledger build ${this.tgtSelector.getSelectedSDKModel()} -- ${debug} -Zunstable-options --artifact-dir=build/${tgtBuildDir}/bin && mv build/${tgtBuildDir}/bin/${
-
-      this.packageName
-    } build/${tgtBuildDir}/bin/app.elf && mv build/${tgtBuildDir}/bin/${
-      this.packageName
-    }.apdu build/${tgtBuildDir}/bin/app.apdu'`;
-    return exec;
+  private buildExec(): string {
+    return this.buildSystemExec((bs, ctx) => bs.build(ctx));
   }
 
   private cBuildFullExec(): string {
     // Full build: clean target then build (equivalent to clean + incremental build)
-    const cleanExec = this.cCleanTargetExec();
-    const buildExec = this.cBuildExec();
+    const cleanExec = this.cleanTargetExec();
+    const buildExec = this.buildExec();
     const separator = platform === "win32" ? ";" : "&&";
     const exec = `${cleanExec} ${separator} ${buildExec}`;
     return exec;
   }
 
   // Cleans all app build files (for the selected device model).
-  private cCleanTargetExec(): string {
-    return this.currentApp?.buildSystem === "cmake" ? this.cmakeCleanTargetExec() : this.makeCleanTargetExec();
-  }
-
-  private makeCleanTargetExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} clean_target'`;
-    return exec;
-  }
-
-  private cmakeCleanTargetExec(): string {
-    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${cmakeCleanTargetCommand(this.buildDir, this.tgtSelector.getTargetBuildDirName())}'`;
+  private cleanTargetExec(): string {
+    return this.buildSystemExec((bs, ctx) => bs.cleanTarget?.(ctx));
   }
 
   // Cleans all app build files (for all device models).
-  private cCleanAllExec(): string {
-    return this.currentApp?.buildSystem === "cmake" ? this.cmakeCleanAllExec() : this.makeCleanAllExec();
+  private cleanAllExec(): string {
+    return this.buildSystemExec((bs, ctx) => bs.cleanAll(ctx));
   }
 
-  private makeCleanAllExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'make -C ${this.buildDir} clean'`;
-    return exec;
-  }
-
-  private cmakeCleanAllExec(): string {
-    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${cmakeCleanAllCommand(this.buildDir)}'`;
-  }
-
-  private rustUpdateSdkExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'cd ${this.buildDir} && cargo update ledger_device_sdk'`;
-    return exec;
-  }
-
-  private rustCleanAllExec(): string {
-    // Cleans all app build files (for all device models).
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'cd ${this.buildDir} && cargo clean ; rm -rf build'`;
-    return exec;
+  private updateSdkExec(): string {
+    return this.buildSystemExec((bs, ctx) => bs.updateSdk?.(ctx));
   }
 
   private openDefaultTerminalExec(): string {
@@ -973,7 +910,7 @@ export class TaskProvider implements vscode.TaskProvider {
           }
         }
       }
-      const builderResult = item.builders[this.appLanguage]?.call(this) || item.builders["Both"]?.call(this) || "";
+      const builderResult = item.builder.call(this) || "";
       let languageExec = "";
       if (typeof builderResult === "string") {
         languageExec = builderResult;
@@ -1041,7 +978,7 @@ export class TaskProvider implements vscode.TaskProvider {
     if (this.currentApp) {
       specs.forEach((item) => {
         // Reset state before checking
-        if (item.builders[this.appLanguage] || item.builders["Both"]) {
+        if (item.isSupported?.call(this) ?? true) {
           item.state = "enabled";
         }
         else {

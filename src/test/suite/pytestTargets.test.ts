@@ -1,0 +1,103 @@
+import * as assert from "assert";
+import { buildPytestChain, splitSelectedTests } from "../../pytestTargets";
+
+const STANDALONE = "tests/standalone";
+const SWAP = "tests/swap";
+
+suite("Pytest targets", () => {
+  test("splitSelectedTests keeps only standalone IDs", () => {
+    const selected = ["tests/standalone/test_a.py", "tests/standalone/test_b.py"];
+    assert.deepStrictEqual(splitSelectedTests(selected, STANDALONE, SWAP), {
+      standalone: "tests/standalone/test_a.py tests/standalone/test_b.py",
+      swap: "",
+    });
+  });
+
+  test("splitSelectedTests keeps only swap IDs", () => {
+    assert.deepStrictEqual(splitSelectedTests(["tests/swap/test_s.py"], STANDALONE, SWAP), {
+      standalone: "",
+      swap: "tests/swap/test_s.py",
+    });
+  });
+
+  test("splitSelectedTests splits standalone and swap IDs", () => {
+    const selected = ["tests/swap/test_s.py", "tests/standalone/test_a.py"];
+    assert.deepStrictEqual(splitSelectedTests(selected, STANDALONE, SWAP), {
+      standalone: "tests/standalone/test_a.py",
+      swap: "tests/swap/test_s.py",
+    });
+  });
+
+  test("splitSelectedTests supports IDs with a :: suffix", () => {
+    const selected = ["tests/standalone/test_a.py::test_one", "tests/swap/test_s.py::TestClass::test_two"];
+    assert.deepStrictEqual(splitSelectedTests(selected, STANDALONE, SWAP), {
+      standalone: "tests/standalone/test_a.py::test_one",
+      swap: "tests/swap/test_s.py::TestClass::test_two",
+    });
+  });
+
+  test("splitSelectedTests drops stale IDs matching no directory", () => {
+    const selected = ["tests/old/test_x.py", "tests/standalone/test_a.py", "other/test_y.py::test_z"];
+    assert.deepStrictEqual(splitSelectedTests(selected, STANDALONE, SWAP), {
+      standalone: "tests/standalone/test_a.py",
+      swap: "",
+    });
+  });
+
+  test("splitSelectedTests does not match a directory with the same prefix", () => {
+    assert.deepStrictEqual(splitSelectedTests(["tests/swap_old/test_x.py"], STANDALONE, SWAP), { standalone: "", swap: "" });
+  });
+
+  test("splitSelectedTests normalizes the directories", () => {
+    const selected = ["tests/swap/test_s.py", "tests/standalone/test_a.py"];
+    assert.deepStrictEqual(splitSelectedTests(selected, "./tests/standalone/", "./tests/swap/"), {
+      standalone: "tests/standalone/test_a.py",
+      swap: "tests/swap/test_s.py",
+    });
+    assert.deepStrictEqual(splitSelectedTests(undefined, "./tests/standalone/", "./tests/swap/"), {
+      standalone: "tests/standalone",
+      swap: "tests/swap",
+    });
+  });
+
+  test("splitSelectedTests targets the whole directories without selection", () => {
+    assert.deepStrictEqual(splitSelectedTests(undefined, STANDALONE, SWAP), { standalone: STANDALONE, swap: SWAP });
+  });
+
+  test("splitSelectedTests targets the only configured directory without selection", () => {
+    assert.deepStrictEqual(splitSelectedTests(undefined, STANDALONE, undefined), { standalone: STANDALONE, swap: "" });
+    assert.deepStrictEqual(splitSelectedTests(undefined, undefined, SWAP), { standalone: "", swap: SWAP });
+  });
+
+  test("splitSelectedTests handles one configured directory with a selection", () => {
+    const selected = ["tests/standalone/test_a.py", "tests/swap/test_s.py"];
+    assert.deepStrictEqual(splitSelectedTests(selected, STANDALONE, undefined), {
+      standalone: "tests/standalone/test_a.py",
+      swap: "",
+    });
+  });
+
+  test("splitSelectedTests returns empty targets when no directory is set", () => {
+    assert.deepStrictEqual(splitSelectedTests(undefined, undefined, undefined), { standalone: "", swap: "" });
+    assert.deepStrictEqual(splitSelectedTests(["tests/standalone/test_a.py"], undefined, undefined), { standalone: "", swap: "" });
+  });
+
+  test("buildPytestChain runs only the standalone tests", () => {
+    assert.strictEqual(buildPytestChain({ standalone: "tests/standalone", swap: "" }, "--tb=short"), "pytest tests/standalone --tb=short");
+  });
+
+  test("buildPytestChain runs only the swap tests", () => {
+    assert.strictEqual(buildPytestChain({ standalone: "", swap: "tests/swap" }, "--tb=short"), "pytest tests/swap --tb=short");
+  });
+
+  test("buildPytestChain chains two pytest invocations", () => {
+    assert.strictEqual(
+      buildPytestChain({ standalone: "tests/standalone", swap: "tests/swap" }, "--tb=short"),
+      "pytest tests/standalone --tb=short && pytest tests/swap --tb=short",
+    );
+  });
+
+  test("buildPytestChain returns an empty chain without targets", () => {
+    assert.strictEqual(buildPytestChain({ standalone: "", swap: "" }, "--tb=short"), "");
+  });
+});

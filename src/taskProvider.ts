@@ -12,6 +12,7 @@ import { getSelectedApp, getVerboseTests, downloadAppSwapDependencies, App, AppL
 import type { TaskSpec } from "./types";
 import { Webview } from "./webview/webviewProvider";
 import { pushError } from "./extension";
+import { splitSelectedTests, buildPytestChain } from "./pytestTargets";
 import { cmakeBuildCommand, cmakeCleanTargetCommand, cmakeCleanAllCommand } from "./cmake";
 import { debug } from "vscode";
 
@@ -882,42 +883,15 @@ export class TaskProvider implements vscode.TaskProvider {
       execQuotes = `\\\"`;
     }
 
-    const normDir = this.standaloneTestsDir?.replace(/^\.\//, "").replace(/\/$/, "");
-    const swapDir = this.swapTestsDir?.replace(/^\.\//, "").replace(/\/$/, "");
-
-    if (this.selectedTests && (this.standaloneTestsDir || this.swapTestsDir)) {
-      let standaloneTests: string[] = [];
-      let swapTests: string[] = [];
-
-      // Map each selected test to its appropriate path based on the standaloneTestsDir and suffix matching
-      this.selectedTests.map((t) => {
-        const filePart = t.indexOf("::") >= 0 ? t.substring(0, t.indexOf("::")) : t;
-
-        if (normDir && filePart.startsWith(normDir + "/")) {
-          standaloneTests.push(t);
-        }
-        else if (swapDir && filePart.startsWith(swapDir + "/")) {
-          swapTests.push(t);
-        }
-      });
-
-      return [standaloneTests.join(" "), swapTests.join(" "), execQuotes];
-    }
-    return [normDir ?? "", swapDir ?? "", execQuotes];
+    const { standalone, swap } = splitSelectedTests(this.selectedTests, this.standaloneTestsDir, this.swapTestsDir);
+    return [standalone, swap, execQuotes];
   }
 
   private buildPytestCmd(pytestArgs: string = ""): string {
     const [standaloneTarget, swapTarget, execQuotes] = this.getSelectedTests();
-    const parts: string[] = [];
     const verboseOpt = getVerboseTests() ? "-s " : "";
     const baseArgs = `--tb=short -v ${verboseOpt}${pytestArgs} --device ${this.tgtSelector.getSelectedSpeculosModel()}`;
-    if (standaloneTarget) {
-      parts.push(`pytest ${standaloneTarget} ${baseArgs}`);
-    }
-    if (swapTarget) {
-      parts.push(`pytest ${swapTarget} ${baseArgs}`);
-    }
-    const inner = `source /opt/venv/bin/activate && ${parts.join(" && ")}`;
+    const inner = `source /opt/venv/bin/activate && ${buildPytestChain({ standalone: standaloneTarget, swap: swapTarget }, baseArgs)}`;
     return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}${inner}${execQuotes}`;
   }
 

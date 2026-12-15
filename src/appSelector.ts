@@ -765,11 +765,10 @@ interface TestsListConfig {
   setSelected: (tests: string[]) => void;
   getLastList: () => string[];
   getLastSelected: () => string[];
-  refreshWebView: (webView: Webview, result: { list: string[]; selected: string[] } | null) => void;
 }
 
 // Get pytest tests list
-async function fetchTestsList(targetSelector: TargetSelector, config: TestsListConfig, webView?: Webview): Promise<[string[], string[]]> {
+async function fetchTestsList(targetSelector: TargetSelector, config: TestsListConfig): Promise<[string[], string[]]> {
   const testsPath = path.join(selectedApp!.folderUri.fsPath, config.testsDir);
   let testsList: string[] = [];
   let selected: string[] = [];
@@ -778,9 +777,6 @@ async function fetchTestsList(targetSelector: TargetSelector, config: TestsListC
     config.clearDir();
     config.setList([]);
     config.setSelected([]);
-    if (webView) {
-      config.refreshWebView(webView, null);
-    }
     return [[], []];
   }
 
@@ -809,9 +805,6 @@ async function fetchTestsList(targetSelector: TargetSelector, config: TestsListC
     cp.execFile("docker", getTestsListArgs, optionsExec, (error, stdout) => {
       if (error) {
         pushError(`Error while getting tests list: ${error.message}`);
-        if (webView) {
-          config.refreshWebView(webView, null);
-        }
         // Keep the other list: the merged refresh must still run.
         resolve([[], []]);
         return;
@@ -860,7 +853,6 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
       setSelected: (tests) => { selectedApp!.selectedTests = tests; },
       getLastList: () => getSetting("testsList", selectedApp!.folderUri) as string[],
       getLastSelected: () => getSetting("selectedTests", selectedApp!.folderUri) as string[],
-      refreshWebView: (wv, result) => wv.refresh({ testCases: result }),
     };
   }
 
@@ -877,7 +869,6 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
         const swapDir = selectedApp!.swapTestsDir!.replace(/^\.\//, "").replace(/\/$/, "");
         return ((getSetting("selectedTests", selectedApp!.folderUri) as string[] | undefined) ?? []).filter(t => t.startsWith(swapDir + "/"));
       },
-      refreshWebView: (wv, result) => wv.refresh({ testCases: result }),
     };
   }
 
@@ -895,8 +886,8 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
     [standaloneList, standaloneSelected],
     [swapList, swapSelected],
   ] = await Promise.all([
-    standaloneConfig ? fetchTestsList(targetSelector, standaloneConfig, webView) : Promise.resolve(noTests),
-    swapConfig ? fetchTestsList(targetSelector, swapConfig, webView) : Promise.resolve(noTests),
+    standaloneConfig ? fetchTestsList(targetSelector, standaloneConfig) : Promise.resolve(noTests),
+    swapConfig ? fetchTestsList(targetSelector, swapConfig) : Promise.resolve(noTests),
   ]);
 
   const list = [...standaloneList, ...swapList];

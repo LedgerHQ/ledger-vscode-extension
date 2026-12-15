@@ -12,7 +12,7 @@ import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
 import { SwapDependency, downloadSwapDependencies } from "./swapDependencies";
-import { selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
+import { TestsListResult, mergeSelection, selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -763,12 +763,6 @@ interface TestsListConfig {
   setList: (list: string[]) => void;
 }
 
-interface TestsListResult {
-  list: string[];
-  // The list differs from the one saved in the settings: the saved selection is not valid anymore.
-  changed: boolean;
-}
-
 // Get pytest tests list
 async function fetchTestsList(app: App, targetSelector: TargetSelector, config: TestsListConfig): Promise<TestsListResult> {
   const testsPath = path.join(app.folderUri.fsPath, config.testsDir);
@@ -880,13 +874,8 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
     return;
   }
 
-  const list = [...standalone.list, ...swap.list];
-  // The webview saves the selection of both lists in the shared `selectedTests` setting. The selection is
-  // restored only if no list changed. Else every test is selected.
-  // getSetting returns "" when the setting is not set.
-  const savedSelection = app ? getSetting("selectedTests", app.folderUri) : undefined;
-  const lastSelected = Array.isArray(savedSelection) ? savedSelection : [];
-  const selected = standalone.changed || swap.changed ? [] : lastSelected.filter(t => list.includes(t));
+  // The webview saves the selection of both lists in the shared `selectedTests` setting.
+  const { list, selected } = mergeSelection([standalone, swap], app ? getSetting("selectedTests", app.folderUri) : undefined);
   // The tasks read the selection from here.
   if (app) {
     app.selectedTests = selectedTestsAfterRefresh(selected);

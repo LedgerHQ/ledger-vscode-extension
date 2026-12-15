@@ -78,3 +78,18 @@ export function testIdFromAppRoot(testId: string, testsDir: string): string {
   }
   return `${normDir}/${testId}`;
 }
+
+export interface TestsListResult {
+  list: string[];
+  // The list differs from the one saved in the settings: the saved selection is not valid anymore.
+  changed: boolean;
+}
+
+// Merge the tests lists and restore the saved selection. The selection is restored only if no list
+// changed: else every test is selected. `saved` is the `selectedTests` setting, "" when it is not set.
+export function mergeSelection(results: TestsListResult[], saved: unknown): { list: string[]; selected: string[] } {
+  const list = results.flatMap(result => result.list);
+  const savedIds = Array.isArray(saved) ? saved as string[] : [];
+  const selected = results.some(result => result.changed) ? [] : savedIds.filter(id => list.includes(id));
+  return { list, selected };
+}

@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { buildPytestChain, selectedTestsAfterRefresh, splitSelectedTests, testIdFromAppRoot } from "../../pytestTargets";
+import { buildPytestChain, mergeSelection, selectedTestsAfterRefresh, splitSelectedTests, testIdFromAppRoot } from "../../pytestTargets";
 
 const STANDALONE = "tests/standalone";
 const SWAP = "tests/swap";
@@ -119,5 +119,29 @@ suite("Pytest targets", () => {
     assert.strictEqual(testIdFromAppRoot("test_x.py::test_a", "tests/functional"), "tests/functional/test_x.py::test_a");
     assert.strictEqual(testIdFromAppRoot("functional/test_x.py::test_a", "./tests/functional/"), "tests/functional/test_x.py::test_a");
     assert.strictEqual(testIdFromAppRoot("tests/functional/test_x.py::test_a", "tests/functional"), "tests/functional/test_x.py::test_a");
+  });
+
+  const STANDALONE_TEST = "tests/standalone/test_a.py::test_x";
+  const SWAP_TEST = "tests/swap/test_swap.py::test_y";
+
+  test("mergeSelection restores the saved selection when no list changed", () => {
+    const results = [{ list: [STANDALONE_TEST], changed: false }, { list: [SWAP_TEST], changed: false }];
+    assert.deepStrictEqual(mergeSelection(results, [SWAP_TEST]), { list: [STANDALONE_TEST, SWAP_TEST], selected: [SWAP_TEST] });
+  });
+
+  test("mergeSelection resets the whole selection when one list changed", () => {
+    const results = [{ list: [STANDALONE_TEST], changed: false }, { list: [SWAP_TEST], changed: true }];
+    assert.deepStrictEqual(mergeSelection(results, [STANDALONE_TEST]).selected, []);
+  });
+
+  test("mergeSelection drops saved IDs that are not in the lists", () => {
+    const results = [{ list: [STANDALONE_TEST], changed: false }, { list: [SWAP_TEST], changed: false }];
+    assert.deepStrictEqual(mergeSelection(results, [SWAP_TEST, "tests/old/test_z.py::test_z"]).selected, [SWAP_TEST]);
+  });
+
+  test("mergeSelection selects nothing when the setting is not set", () => {
+    const results = [{ list: [STANDALONE_TEST], changed: false }];
+    assert.deepStrictEqual(mergeSelection(results, "").selected, []);
+    assert.deepStrictEqual(mergeSelection(results, undefined).selected, []);
   });
 });

@@ -38,3 +38,25 @@ export function serialized<A extends unknown[]>(
     }
   };
 }
+
+// Coalesce the runs of a task by key. A call made while a run for the same key is in progress waits for
+// that run, unless the call needs a full run (`full` true) and the running one is not full: then a new run
+// starts after the running one. Runs of different keys are independent.
+export function coalescedByKey<T>(): (key: string, full: boolean, run: () => Promise<T>) => Promise<T> {
+  const inFlight = new Map<string, { promise: Promise<T>; full: boolean }>();
+  return (key, full, run) => {
+    const current = inFlight.get(key);
+    if (current && (current.full || !full)) {
+      return current.promise;
+    }
+    const promise: Promise<T> = (current ? current.promise.then(() => {}, () => {}) : Promise.resolve())
+      .then(() => run())
+      .finally(() => {
+        if (inFlight.get(key)?.promise === promise) {
+          inFlight.delete(key);
+        }
+      });
+    inFlight.set(key, { promise, full });
+    return promise;
+  };
+}

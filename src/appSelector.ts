@@ -13,7 +13,7 @@ import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
 import { SwapDependency, downloadSwapDependencies } from "./swapDependencies";
 import { TestsListResult, mergeSelection, selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
-import { serialized } from "./asyncRunners";
+import { coalescedByKey, serialized } from "./asyncRunners";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -1016,7 +1016,8 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
 // limit of 60 requests per hour without a token is not reached.
 const SWAP_UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const lastSwapUpdateCheck = new Map<string, number>();
-const swapDownloads = new Map<string, { promise: Promise<boolean>; checkForUpdates: boolean }>();
+// One download at a time per app folder. A download with update check is a full run.
+const swapDownload = coalescedByKey<boolean>();
 
 // Download the swap dependencies of an app. A progress notification shows only when a download starts,
 // and a message lists the downloads at the end: no notification when the binaries are up to date.
@@ -1067,28 +1068,16 @@ export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Pr
     return Promise.resolve(true);
   }
   const key = app.folderUri.fsPath;
-  const running = swapDownloads.get(key);
-  if (running && (running.checkForUpdates || !checkForUpdates)) {
-    return running.promise;
-  }
-  const lastCheck = lastSwapUpdateCheck.get(key);
-  const check = checkForUpdates && (lastCheck === undefined || Date.now() - lastCheck > SWAP_UPDATE_CHECK_INTERVAL_MS);
-  const promise: Promise<boolean> = (running?.promise ?? Promise.resolve(true))
-    .then(() => downloadWithNotifications(app, check))
-    .then((errors) => {
-      if (check) {
-        lastSwapUpdateCheck.set(key, Date.now());
-      }
-      errors.forEach(error => pushError(`Swap tests dependency: ${error}`));
-      return errors.length === 0;
-    })
-    .finally(() => {
-      if (swapDownloads.get(key)?.promise === promise) {
-        swapDownloads.delete(key);
-      }
-    });
-  swapDownloads.set(key, { promise, checkForUpdates });
-  return promise;
+  return swapDownload(key, checkForUpdates, async () => {
+    const lastCheck = lastSwapUpdateCheck.get(key);
+    const check = checkForUpdates && (lastCheck === undefined || Date.now() - lastCheck > SWAP_UPDATE_CHECK_INTERVAL_MS);
+    const errors = await downloadWithNotifications(app, check);
+    if (check) {
+      lastSwapUpdateCheck.set(key, Date.now());
+    }
+    errors.forEach(error => pushError(`Swap tests dependency: ${error}`));
+    return errors.length === 0;
+  });
 }
 
 export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, clean: boolean = false) {

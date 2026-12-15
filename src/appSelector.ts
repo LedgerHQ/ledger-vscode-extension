@@ -800,7 +800,7 @@ function getTestsListShellScript(targetSelector: TargetSelector, testsDir: strin
   //   - The legacy --model option does not support 'all', so we fall back to
   //     the first compatible device in that case.
   return `${quotesAroundBashCommand}source /opt/venv/bin/activate &&
-      pip install -r ${testsDir}/requirements.txt > /dev/null 2>&1 &&
+      { [ ! -f ${testsDir}/requirements.txt ] || pip install -r ${testsDir}/requirements.txt > /dev/null 2>&1; } &&
       cd ${testsDir} &&
         device_option=${varPrefix}(pytest --help |
             awk '/[C|c]ustom options/,/^$/' |

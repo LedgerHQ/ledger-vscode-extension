@@ -13,6 +13,7 @@ import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
 import { SwapDependency, downloadSwapDependencies } from "./swapDependencies";
 import { TestsListResult, mergeSelection, selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
+import { serialized } from "./asyncRunners";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -829,7 +830,8 @@ async function fetchTestsList(app: App, targetSelector: TargetSelector, config: 
   });
 }
 
-async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webview, showLoading: boolean = true) {
+// Returns true when the tests list must be fetched again, because another app is selected now.
+async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webview, showLoading: boolean = true): Promise<boolean> {
   // The user can select another app during the fetch: this function uses only the app selected now.
   const app = selectedApp;
   let standaloneConfig: TestsListConfig | null = null;
@@ -870,8 +872,7 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
 
   if (selectedApp !== app) {
     // Another app is selected now: fetch its tests, the tests of this app are not shown.
-    testsListRerun = true;
-    return;
+    return true;
   }
 
   // The webview saves the selection of both lists in the shared `selectedTests` setting.
@@ -881,40 +882,21 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
     app.selectedTests = selectedTestsAfterRefresh(selected);
   }
   webView?.refresh({ testCases: { list, selected, swapDir: app?.swapTestsDir } });
+  return false;
 }
-
-let testsListFetching = false;
-let testsListRerun = false;
 
 // Fetch the tests lists, one fetch at a time. Concurrent fetches compete in the container and the
 // last one to finish wins, even if it failed. A request received during a fetch triggers one more
 // fetch when it ends, so the final result always comes from the latest request.
-export async function getAppTestsList(targetSelector: TargetSelector, webView?: Webview) {
-  if (testsListFetching) {
-    testsListRerun = true;
-    return;
-  }
-  testsListFetching = true;
-  try {
-    // A rerun refreshes a list that is already shown: no loading state for it.
-    let firstFetch = true;
-    do {
-      testsListRerun = false;
-      try {
-        await fetchAppTestsList(targetSelector, webView, firstFetch);
-      }
-      catch (error) {
-        pushError(`Error while getting tests list: ${error instanceof Error ? error.message : error}`);
-        // The webview must leave its loading state.
-        webView?.refresh({ testCases: null });
-      }
-      firstFetch = false;
-    } while (testsListRerun);
-  }
-  finally {
-    testsListFetching = false;
-  }
-}
+// A rerun refreshes a list that is already shown: no loading state for it.
+export const getAppTestsList = serialized(
+  (firstFetch: boolean, targetSelector: TargetSelector, webView?: Webview) => fetchAppTestsList(targetSelector, webView, firstFetch),
+  (error, _targetSelector, webView) => {
+    pushError(`Error while getting tests list: ${error instanceof Error ? error.message : error}`);
+    // The webview must leave its loading state.
+    webView?.refresh({ testCases: null });
+  },
+);
 
 // Type guard function to check if a string is a valid app language
 function isValidLanguage(value: string): AppLanguage {

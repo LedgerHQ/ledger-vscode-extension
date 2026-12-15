@@ -1,7 +1,7 @@
 import * as cp from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import { unzipSync } from "fflate";
+import { unzip, Unzipped } from "fflate";
 
 // Swap tests need the Exchange app (main app) and other coin apps (libraries) as prebuilt binaries.
 // The manifest use case of each dependency selects where its binaries come from:
@@ -111,8 +111,12 @@ async function downloadAsset(repoSlug: string, assetId: number, token: string | 
   return new Uint8Array(await res.arrayBuffer());
 }
 
-function extractZip(zip: Uint8Array, destDir: string) {
-  for (const [name, data] of Object.entries(unzipSync(zip))) {
+// Asynchronous: the extension host stays responsive during the extraction.
+async function extractZip(zip: Uint8Array, destDir: string) {
+  const files = await new Promise<Unzipped>((resolve, reject) => {
+    unzip(zip, (error, data) => (error ? reject(error) : resolve(data)));
+  });
+  for (const [name, data] of Object.entries(files)) {
     const filePath = path.resolve(destDir, name);
     if (name.endsWith("/")) {
       continue;
@@ -120,8 +124,8 @@ function extractZip(zip: Uint8Array, destDir: string) {
     if (!filePath.startsWith(path.resolve(destDir) + path.sep)) {
       throw new Error(`unsafe path in zip: ${name}`);
     }
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, data);
+    await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.promises.writeFile(filePath, data);
   }
 }
 
@@ -171,7 +175,7 @@ export async function downloadSwapDependencies(
         const zip = await downloadAsset(repoSlug, assetId, token);
         // Invalidate the marker first: a failed extraction must not look like a valid download.
         fs.rmSync(commitPath, { force: true });
-        extractZip(zip, destPath);
+        await extractZip(zip, destPath);
       }
       else {
         const prefix = `app-${version}-`;
@@ -184,8 +188,8 @@ export async function downloadSwapDependencies(
           const device = name.slice(prefix.length, -".elf".length);
           const elfPath = path.join(destPath, "build", device, "bin", "app.elf");
           const data = await downloadAsset(repoSlug, assetId, token);
-          fs.mkdirSync(path.dirname(elfPath), { recursive: true });
-          fs.writeFileSync(elfPath, data);
+          await fs.promises.mkdir(path.dirname(elfPath), { recursive: true });
+          await fs.promises.writeFile(elfPath, data);
         }
       }
       fs.writeFileSync(commitPath, downloaded);

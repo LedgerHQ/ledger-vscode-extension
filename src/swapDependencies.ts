@@ -86,12 +86,21 @@ function httpErrorMessage(res: Response, what: string): string {
   return `${what} not found (HTTP ${res.status}). Private repository? Set GH_TOKEN or log in with 'gh auth login'.`;
 }
 
+// Only Exchange publishes a `test-binaries` pre-release: tell the user how to fix the manifest.
+function missingPreReleaseMessage(repoSlug: string): string {
+  return `${repoSlug} has no '${RELEASE_TAG}' pre-release. Only Exchange publishes one. `
+    + `If this dependency is not Exchange, set use_case = "${DEFAULT_USE_CASE}" for it in ledger_app.toml to use its latest release. `
+    + "If it is Exchange, the pre-release appears after the next push to its public master branch. "
+    + "If the repository is private, set GH_TOKEN or log in with 'gh auth login'.";
+}
+
 // The release tag is moved to the commit the binaries were built from: its SHA tells if they changed.
 async function getRelease(repoSlug: string, token: string | undefined): Promise<ReleaseInfo> {
   const ref = await github(`repos/${repoSlug}/git/ref/tags/${RELEASE_TAG}`, token);
   const release = await github(`repos/${repoSlug}/releases/tags/${RELEASE_TAG}`, token);
   if (!ref.ok || !release.ok) {
-    throw new Error(httpErrorMessage(ref.ok ? release : ref, `${repoSlug} release '${RELEASE_TAG}'`));
+    const failed = ref.ok ? release : ref;
+    throw new Error(failed.status === 404 ? missingPreReleaseMessage(repoSlug) : httpErrorMessage(failed, `${repoSlug} release '${RELEASE_TAG}'`));
   }
   const assets = (await release.json() as { assets: { name: string; id: number }[] }).assets;
   return {
@@ -187,7 +196,11 @@ export async function downloadSwapDependencies(
       if (asset) {
         const assetId = assets.get(asset);
         if (assetId === undefined) {
-          throw new Error(`asset ${asset} not found in ${repoSlug} release '${RELEASE_TAG}'`);
+          const useCase = asset.replace(/\.zip$/, "");
+          const available = [...assets.keys()].map(name => name.replace(/\.zip$/, "")).sort().join(", ") || "none";
+          throw new Error(`the '${RELEASE_TAG}' pre-release of ${repoSlug} has no ${asset} (available use cases: ${available}). `
+            + `If you need ${useCase}, add it to use_cases in the publish_test_binaries.yml workflow of ${repoSlug}. `
+            + "Else, set one of the available use cases in ledger_app.toml.");
         }
         downloadLabel = `${repoName} ${asset}`;
         events?.onStart(downloadLabel);
@@ -200,7 +213,8 @@ export async function downloadSwapDependencies(
         const prefix = `app-${version}-`;
         const elfs = [...assets].filter(([name]) => name.startsWith(prefix) && name.endsWith(".elf"));
         if (elfs.length === 0) {
-          throw new Error(`no ${prefix}<device>.elf asset in ${repoSlug} release ${version}`);
+          throw new Error(`the latest release (${version}) of ${repoSlug} has no ${prefix}<device>.elf file. `
+            + `If the repository publishes a '${RELEASE_TAG}' pre-release, set a use case that it provides in ledger_app.toml.`);
         }
         downloadLabel = `${repoName} ${version} (${elfs.length} devices)`;
         events?.onStart(downloadLabel);

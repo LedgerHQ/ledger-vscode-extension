@@ -223,7 +223,8 @@ suite("Swap dependencies", () => {
     test("default use case: returns an error when the latest release has no elf", () => withFakeGithub(async ({ appRoot }) => {
       const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
       assert.strictEqual(errors.length, 1);
-      assert.match(errors[0], /no app-1\.0\.0-<device>\.elf asset/);
+      assert.match(errors[0], /has no app-1\.0\.0-<device>\.elf file/);
+      assert.ok(errors[0].includes("set a use case that it provides"), errors[0]);
     }));
 
     test("downloads and extracts the zips and writes the commit marker", () => withFakeGithub(async ({ appRoot, github }) => {
@@ -315,16 +316,17 @@ suite("Swap dependencies", () => {
       const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM);
       assert.strictEqual(errors.length, 1);
       assert.ok(errors[0].includes("Download of use_test_keys.zip failed"), errors[0]);
-      assert.ok(errors[0].includes("not found"), errors[0]);
+      assert.ok(errors[0].includes("available use cases: other"), errors[0]);
+      assert.ok(errors[0].includes("If you need use_test_keys, add it to use_cases"), errors[0]);
     }));
 
-    test("returns an error naming the repository and GH_TOKEN when the release is missing", () => withFakeGithub(async ({ appRoot, github }) => {
+    test("returns an error that tells how to fix a missing pre-release", () => withFakeGithub(async ({ appRoot, github }) => {
       github.releaseStatus = 404;
       const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM);
       assert.strictEqual(errors.length, 1);
       assert.ok(errors[0].includes("LedgerHQ/app-ethereum"), errors[0]);
       assert.ok(errors[0].includes("GH_TOKEN"), errors[0]);
-      assert.ok(errors[0].includes("404"), errors[0]);
+      assert.ok(errors[0].includes("set use_case = \"default\""), errors[0]);
     }));
 
     test("returns an error when conftest.py is missing", () => withFakeGithub(async ({ appRoot, github }) => {

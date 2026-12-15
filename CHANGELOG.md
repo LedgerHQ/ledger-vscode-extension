@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 * Test IDs now start with the tests directory: the saved tests selection is reset once after the update.
+* The tests list shows a loading state while it is fetched. It stays empty, not stuck in loading, when the fetch fails.
 
 ## [2.7.0]
 

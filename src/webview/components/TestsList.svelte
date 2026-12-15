@@ -23,6 +23,8 @@
     isRefreshing: boolean;
     // No tests list received yet (container still starting): not the same as "no tests found"
     testsPending?: boolean;
+    // Swap tests directory of the app, relative to the app root
+    swapDir?: string;
     refreshTests: () => void;
     sendSelectedTests: (testCases: TestCase[]) => void;
   }
@@ -32,6 +34,7 @@
     verboseTests = $bindable(false),
     isRefreshing,
     testsPending = false,
+    swapDir,
     refreshTests,
     sendSelectedTests,
   }: Props = $props();
@@ -50,9 +53,11 @@
   let groups = $derived.by<TestGroup[]>(() => {
     const map = new Map<string, TestCase[]>();
     for (const t of testCases) {
+      // Group on the full file path: two folders can have files with the same name.
       const parts = t.id.split("::");
-      let file = parts.length > 1 ? parts[0].split("/").pop()! : "";
-      if (t.id.includes("swap")) file = "[swap] " + file;
+      let file = parts.length > 1 ? parts[0] : "";
+      const normSwapDir = swapDir?.replace(/^\.\//, "").replace(/\/$/, "");
+      if (normSwapDir && t.id.startsWith(normSwapDir + "/")) file = "[swap] " + file;
       if (!map.has(file)) map.set(file, []);
       map.get(file)!.push(t);
     }

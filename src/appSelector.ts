@@ -889,7 +889,7 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
   if (app) {
     app.selectedTests = selectedTestsAfterRefresh(selected);
   }
-  webView?.refresh({ testCases: { list, selected } });
+  webView?.refresh({ testCases: { list, selected, swapDir: app?.swapTestsDir } });
 }
 
 let testsListFetching = false;

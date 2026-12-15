@@ -57,6 +57,7 @@
   }
 
   let testCases = $state<TestCase[]>([]);
+  let swapDir = $state<string | undefined>(undefined);
   let verboseTests = $state(false);
   let isRefreshing = $state(false);
   // False until a tests list is received for the selected app
@@ -328,6 +329,7 @@
         const receivedTestCases: string[] = message.testCases;
         const selectedTestCases: string[] =
           message.selectedTestCases.length == 0 ? receivedTestCases : message.selectedTestCases;
+        swapDir = message.swapDir;
         testCases = [];
         testCases = receivedTestCases.map((testId) => ({
           id: testId,
@@ -625,6 +627,7 @@
                   <TestsList
                     bind:testCases
                     bind:verboseTests
+                    {swapDir}
                     {isRefreshing}
                     testsPending={!testsLoaded}
                     {refreshTests}

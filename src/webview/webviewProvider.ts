@@ -26,6 +26,8 @@ export interface WebviewRefreshOptions {
   testCases?: {
     list: string[];
     selected?: string[];
+    // Swap tests directory of the app: the webview shows its tests in separate groups
+    swapDir?: string;
   } | null;
   // true: the tests list is being fetched, the webview shows its refreshing state until testCases arrive
   testsLoading?: boolean;
@@ -143,6 +145,7 @@ export class Webview implements vscode.WebviewViewProvider {
         command: "addTestCases",
         testCases: options.testCases?.list ?? [],
         selectedTestCases: options.testCases?.selected ?? [],
+        swapDir: options.testCases?.swapDir,
       });
     }
 

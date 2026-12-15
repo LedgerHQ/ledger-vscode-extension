@@ -1039,6 +1039,10 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
   return buildUseCases;
 }
 
+// An update check calls the GitHub API. It runs at most once every 10 minutes per app, so that the
+// limit of 60 requests per hour without a token is not reached.
+const SWAP_UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+const lastSwapUpdateCheck = new Map<string, number>();
 const swapDownloads = new Map<string, { promise: Promise<boolean>; checkForUpdates: boolean }>();
 
 // Download the swap dependencies of the selected app. Returns false if binaries are missing.
@@ -1054,9 +1058,17 @@ export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Pr
   if (running && (running.checkForUpdates || !checkForUpdates)) {
     return running.promise;
   }
+  const lastCheck = lastSwapUpdateCheck.get(key);
+  const check = checkForUpdates && (lastCheck === undefined || Date.now() - lastCheck > SWAP_UPDATE_CHECK_INTERVAL_MS);
   const promise: Promise<boolean> = (running?.promise ?? Promise.resolve(true))
-    .then(() => downloadSwapDependencies(key, app.swapTestsDir!, app.swapDependencies!, checkForUpdates))
+    .then(() => vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Window, title: "Downloading the swap tests dependencies" },
+      () => downloadSwapDependencies(key, app.swapTestsDir!, app.swapDependencies!, check),
+    ))
     .then((errors) => {
+      if (check) {
+        lastSwapUpdateCheck.set(key, Date.now());
+      }
       errors.forEach(error => pushError(`Swap tests dependency: ${error}`));
       return errors.length === 0;
     })

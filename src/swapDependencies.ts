@@ -78,12 +78,20 @@ async function github(apiPath: string, token: string | undefined, accept = "appl
   return fetch(`https://api.github.com/${apiPath}`, { headers });
 }
 
+// Error message of a failed GitHub API response: rate limit, or release not found.
+function httpErrorMessage(res: Response, what: string): string {
+  if ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0") {
+    return `GitHub API rate limit reached while reading ${what} (HTTP ${res.status}). Set GH_TOKEN or log in with 'gh auth login'.`;
+  }
+  return `${what} not found (HTTP ${res.status}). Private repository? Set GH_TOKEN or log in with 'gh auth login'.`;
+}
+
 // The release tag is moved to the commit the binaries were built from: its SHA tells if they changed.
 async function getRelease(repoSlug: string, token: string | undefined): Promise<ReleaseInfo> {
   const ref = await github(`repos/${repoSlug}/git/ref/tags/${RELEASE_TAG}`, token);
   const release = await github(`repos/${repoSlug}/releases/tags/${RELEASE_TAG}`, token);
   if (!ref.ok || !release.ok) {
-    throw new Error(`${repoSlug} release '${RELEASE_TAG}' not found (HTTP ${ref.ok ? release.status : ref.status}). Private repository? Set GH_TOKEN or log in with 'gh auth login'.`);
+    throw new Error(httpErrorMessage(ref.ok ? release : ref, `${repoSlug} release '${RELEASE_TAG}'`));
   }
   const assets = (await release.json() as { assets: { name: string; id: number }[] }).assets;
   return {
@@ -96,7 +104,7 @@ async function getRelease(repoSlug: string, token: string | undefined): Promise<
 async function getLatestRelease(repoSlug: string, token: string | undefined): Promise<ReleaseInfo> {
   const release = await github(`repos/${repoSlug}/releases/latest`, token);
   if (!release.ok) {
-    throw new Error(`${repoSlug} latest release not found (HTTP ${release.status}). Private repository? Set GH_TOKEN or log in with 'gh auth login'.`);
+    throw new Error(httpErrorMessage(release, `${repoSlug} latest release`));
   }
   const data = await release.json() as Record<string, unknown>;
   const assets = data.assets as { name: string; id: number }[];

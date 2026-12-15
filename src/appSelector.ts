@@ -1039,27 +1039,34 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
   return buildUseCases;
 }
 
-let swapDownload: Promise<void> | undefined;
+const swapDownloads = new Map<string, { promise: Promise<boolean>; checkForUpdates: boolean }>();
 
-// A call made during a download waits for that download instead of starting another one.
-export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Promise<void> {
-  if (!selectedApp?.swapTestsDir || !selectedApp.swapDependencies) {
-    return Promise.resolve();
+// Download the swap dependencies of the selected app. Returns false if binaries are missing.
+// A call made during a download of the same app waits for that download. If that download does not
+// check for updates and the call does, the update check runs after it.
+export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Promise<boolean> {
+  const app = selectedApp;
+  if (!app?.swapTestsDir || !app.swapDependencies) {
+    return Promise.resolve(true);
   }
-  if (!swapDownload) {
-    const app = selectedApp;
-    swapDownload = downloadSwapDependencies(
-      app.folderUri.fsPath,
-      app.swapTestsDir!,
-      app.swapDependencies!,
-      checkForUpdates,
-    ).then((errors) => {
+  const key = app.folderUri.fsPath;
+  const running = swapDownloads.get(key);
+  if (running && (running.checkForUpdates || !checkForUpdates)) {
+    return running.promise;
+  }
+  const promise: Promise<boolean> = (running?.promise ?? Promise.resolve(true))
+    .then(() => downloadSwapDependencies(key, app.swapTestsDir!, app.swapDependencies!, checkForUpdates))
+    .then((errors) => {
       errors.forEach(error => pushError(`Swap tests dependency: ${error}`));
-    }).finally(() => {
-      swapDownload = undefined;
+      return errors.length === 0;
+    })
+    .finally(() => {
+      if (swapDownloads.get(key)?.promise === promise) {
+        swapDownloads.delete(key);
+      }
     });
-  }
-  return swapDownload;
+  swapDownloads.set(key, { promise, checkForUpdates });
+  return promise;
 }
 
 export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, clean: boolean = false) {

@@ -912,8 +912,10 @@ export async function getAppTestsList(targetSelector: TargetSelector, webView?: 
       try {
         await fetchAppTestsList(targetSelector, webView, firstFetch);
       }
-      catch {
-        // Already reported to the user by fetchTestsList.
+      catch (error) {
+        pushError(`Error while getting tests list: ${error instanceof Error ? error.message : error}`);
+        // The webview must leave its loading state.
+        webView?.refresh({ testCases: null });
       }
       firstFetch = false;
     } while (testsListRerun);

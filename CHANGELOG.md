@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-* Run swap tests: the extension downloads the Exchange and Ethereum test builds from the `test-binaries` release, shows swap tests as a group, and runs them in a pytest session separate from the standalone tests.
+* Run swap tests: the extension downloads the swap dependencies (Exchange test build from the `test-binaries` release, Ethereum from its latest release), shows swap tests as a group, and runs them in a pytest session separate from the standalone tests.
 
 ## [2.7.0]
 

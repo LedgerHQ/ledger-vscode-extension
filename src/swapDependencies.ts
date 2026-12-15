@@ -4,13 +4,16 @@ import * as path from "path";
 import { unzipSync } from "fflate";
 
 // Swap tests need the Exchange app (main app) and other coin apps (libraries) as prebuilt binaries.
-// Each dependency repo keeps a rolling pre-release tagged `test-binaries`, rebuilt on every push to
-// its master branch. It holds one zip per manifest use case, named `<use_case>.zip`, with the
-// `build/<device>/bin/app.elf` files of all devices. Each zip is extracted where ragger expects
-// them: `<MAIN_APP_DIR | SIDELOADED_APPS_DIR>/<repo>/`.
+// The manifest use case of each dependency selects where its binaries come from:
+// - `default`: the latest release of the repo, with one `app-<tag>-<device>.elf` file per device.
+// - any other use case: the rolling pre-release tagged `test-binaries`, rebuilt on every push to the
+//   master branch. It holds one zip per use case, named `<use_case>.zip`, with the
+//   `build/<device>/bin/app.elf` files of all devices.
+// The binaries are put where ragger expects them: `<MAIN_APP_DIR | SIDELOADED_APPS_DIR>/<repo>/build/<device>/bin/app.elf`.
 
 const MAIN_APP_REPO = /^app-exchange(-dev)?$/;
 const RELEASE_TAG = "test-binaries";
+const DEFAULT_USE_CASE = "default";
 
 export interface SwapDependency {
   gitRepoUrl: string;
@@ -24,12 +27,14 @@ export interface ConftestDirs {
 
 export interface DownloadPlanItem {
   repoSlug: string;
-  asset: string;
+  // `<use_case>.zip` of the `test-binaries` release, or undefined for the latest release (`default` use case).
+  asset?: string;
   destDir: string;
 }
 
 interface ReleaseInfo {
-  commit: string;
+  // Commit of the `test-binaries` tag, or tag of the latest release.
+  version: string;
   assets: Map<string, number>;
 }
 
@@ -44,7 +49,8 @@ export function planDownloads(deps: SwapDependency[], dirs: { mainDir: string; l
     const repoSlug = dep.gitRepoUrl.replace(/\.git$/, "").split("/").slice(-2).join("/");
     const repoName = path.posix.basename(repoSlug);
     const baseDir = MAIN_APP_REPO.test(repoName) ? dirs.mainDir : dirs.libsDir;
-    return { repoSlug, asset: `${dep.useCase}.zip`, destDir: path.posix.join(baseDir, repoName) };
+    const asset = dep.useCase === DEFAULT_USE_CASE ? undefined : `${dep.useCase}.zip`;
+    return { repoSlug, asset, destDir: path.posix.join(baseDir, repoName) };
   });
 }
 
@@ -80,9 +86,28 @@ async function getRelease(repoSlug: string, token: string | undefined): Promise<
   }
   const assets = (await release.json() as { assets: { name: string; id: number }[] }).assets;
   return {
-    commit: (await ref.json() as { object: { sha: string } }).object.sha,
+    version: (await ref.json() as { object: { sha: string } }).object.sha,
     assets: new Map(assets.map(asset => [asset.name, asset.id])),
   };
+}
+
+// The latest release holds one `app-<tag>-<device>.elf` file per device: its tag tells if they changed.
+async function getLatestRelease(repoSlug: string, token: string | undefined): Promise<ReleaseInfo> {
+  const release = await github(`repos/${repoSlug}/releases/latest`, token);
+  if (!release.ok) {
+    throw new Error(`${repoSlug} latest release not found (HTTP ${release.status}). Private repository? Set GH_TOKEN or log in with 'gh auth login'.`);
+  }
+  const data = await release.json() as Record<string, unknown>;
+  const assets = data.assets as { name: string; id: number }[];
+  return { version: String(data["tag_name"]), assets: new Map(assets.map(asset => [asset.name, asset.id])) };
+}
+
+async function downloadAsset(repoSlug: string, assetId: number, token: string | undefined): Promise<Uint8Array> {
+  const res = await github(`repos/${repoSlug}/releases/assets/${assetId}`, token, "application/octet-stream");
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 function extractZip(zip: Uint8Array, destDir: string) {
@@ -117,42 +142,57 @@ export async function downloadSwapDependencies(
   const token = getGithubToken();
   const releases = new Map<string, Promise<ReleaseInfo>>();
   for (const { repoSlug, asset, destDir } of planDownloads(deps, { mainDir, libsDir })) {
+    const label = asset ?? `${repoSlug} latest release`;
     const destPath = path.resolve(appRoot, destDir);
     if (!destPath.startsWith(path.resolve(appRoot) + path.sep)) {
-      errors.push(`Download of ${asset} skipped: ${destDir} is outside the app folder`);
+      errors.push(`Download of ${label} skipped: ${destDir} is outside the app folder`);
       continue;
     }
     const commitPath = path.join(destPath, ".test-binaries-commit");
     if (!checkForUpdates && fs.existsSync(commitPath)) {
       continue;
     }
-    if (!releases.has(repoSlug)) {
-      releases.set(repoSlug, getRelease(repoSlug, token));
+    const releaseKey = `${repoSlug}@${asset ? RELEASE_TAG : "latest"}`;
+    if (!releases.has(releaseKey)) {
+      releases.set(releaseKey, asset ? getRelease(repoSlug, token) : getLatestRelease(repoSlug, token));
     }
     try {
-      const { commit, assets } = await releases.get(repoSlug)!;
-      const downloaded = `${asset}@${commit}`;
+      const { version, assets } = await releases.get(releaseKey)!;
+      const downloaded = asset ? `${asset}@${version}` : `release@${version}`;
       if (fs.existsSync(commitPath) && fs.readFileSync(commitPath, "utf8") === downloaded) {
         continue;
       }
-      const assetId = assets.get(asset);
-      if (assetId === undefined) {
-        throw new Error(`asset ${asset} not found in ${repoSlug} release '${RELEASE_TAG}'`);
+      if (asset) {
+        const assetId = assets.get(asset);
+        if (assetId === undefined) {
+          throw new Error(`asset ${asset} not found in ${repoSlug} release '${RELEASE_TAG}'`);
+        }
+        const zip = await downloadAsset(repoSlug, assetId, token);
+        // Invalidate the marker first: a failed extraction must not look like a valid download.
+        fs.rmSync(commitPath, { force: true });
+        extractZip(zip, destPath);
       }
-      const res = await github(`repos/${repoSlug}/releases/assets/${assetId}`, token, "application/octet-stream");
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+      else {
+        const prefix = `app-${version}-`;
+        const elfs = [...assets].filter(([name]) => name.startsWith(prefix) && name.endsWith(".elf"));
+        if (elfs.length === 0) {
+          throw new Error(`no ${prefix}<device>.elf asset in ${repoSlug} release ${version}`);
+        }
+        fs.rmSync(commitPath, { force: true });
+        for (const [name, assetId] of elfs) {
+          const device = name.slice(prefix.length, -".elf".length);
+          const elfPath = path.join(destPath, "build", device, "bin", "app.elf");
+          const data = await downloadAsset(repoSlug, assetId, token);
+          fs.mkdirSync(path.dirname(elfPath), { recursive: true });
+          fs.writeFileSync(elfPath, data);
+        }
       }
-      const zip = new Uint8Array(await res.arrayBuffer());
-      // Invalidate the marker first: a failed extraction must not look like a valid download.
-      fs.rmSync(commitPath, { force: true });
-      extractZip(zip, destPath);
       fs.writeFileSync(commitPath, downloaded);
     }
     catch (error) {
       // Keep binaries downloaded earlier when GitHub cannot be reached.
       if (!fs.existsSync(commitPath)) {
-        errors.push(`Download of ${asset} failed: ${error instanceof Error ? error.message : error}`);
+        errors.push(`Download of ${label} failed: ${error instanceof Error ? error.message : error}`);
       }
     }
   }

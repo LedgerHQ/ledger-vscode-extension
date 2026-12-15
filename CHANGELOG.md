@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Run swap tests: the extension downloads the swap dependencies (Exchange test build from the `test-binaries` release, Ethereum from its latest release), shows swap tests as a group, and runs them in a pytest session separate from the standalone tests.
 
+### Changed
+
+* Test IDs now start with the tests directory: the saved tests selection is reset once after the update.
+
 ## [2.7.0]
 
 ### Added

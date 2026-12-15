@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { buildPytestChain, selectedTestsAfterRefresh, splitSelectedTests } from "../../pytestTargets";
+import { buildPytestChain, selectedTestsAfterRefresh, splitSelectedTests, testIdFromAppRoot } from "../../pytestTargets";
 
 const STANDALONE = "tests/standalone";
 const SWAP = "tests/swap";
@@ -113,5 +113,11 @@ suite("Pytest targets", () => {
 
   test("selectedTestsAfterRefresh selects all tests when nothing is restored", () => {
     assert.strictEqual(selectedTestsAfterRefresh([]), undefined);
+  });
+
+  test("testIdFromAppRoot prefixes IDs relative to the tests directory, a parent or the app root", () => {
+    assert.strictEqual(testIdFromAppRoot("test_x.py::test_a", "tests/functional"), "tests/functional/test_x.py::test_a");
+    assert.strictEqual(testIdFromAppRoot("functional/test_x.py::test_a", "./tests/functional/"), "tests/functional/test_x.py::test_a");
+    assert.strictEqual(testIdFromAppRoot("tests/functional/test_x.py::test_a", "tests/functional"), "tests/functional/test_x.py::test_a");
   });
 });

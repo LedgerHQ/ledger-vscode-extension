@@ -12,7 +12,7 @@ import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
 import { SwapDependency, downloadSwapDependencies } from "./swapDependencies";
-import { selectedTestsAfterRefresh } from "./pytestTargets";
+import { selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -823,11 +823,7 @@ async function fetchTestsList(targetSelector: TargetSelector, config: TestsListC
           if (parts.length > 0) {
             let testName = parts[parts.length - 1].split("[")[0];
             let filePath = parts.slice(0, parts.length - 1).join("::").trim();
-            let fullId = filePath ? `${filePath}::${testName}` : testName;
-            const normTestsDir = config.testsDir.replace(/^\.\//, "").replace(/\/$/, "");
-            if (!fullId.startsWith(normTestsDir + "/")) {
-              fullId = `${normTestsDir}/${fullId}`;
-            }
+            const fullId = testIdFromAppRoot(filePath ? `${filePath}::${testName}` : testName, config.testsDir);
             if (testName !== undefined && testName !== "" && !testsList.includes(fullId)) {
               testsList.push(fullId);
             }

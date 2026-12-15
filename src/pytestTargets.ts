@@ -61,3 +61,20 @@ export function buildPytestChain(targets: PytestTargets, baseArgs: string): stri
 export function selectedTestsAfterRefresh(restored: string[]): string[] | undefined {
   return restored.length > 0 ? restored : undefined;
 }
+
+// Make a pytest test ID relative to the app root. pytest gives IDs relative to its rootdir, which can be
+// the tests directory (`test_x.py`), one of its parents (`functional/test_x.py` for `tests/functional`)
+// or the app root (`tests/functional/test_x.py`).
+export function testIdFromAppRoot(testId: string, testsDir: string): string {
+  const normDir = normalizeDir(testsDir) ?? "";
+  if (testId.startsWith(normDir + "/")) {
+    return testId;
+  }
+  const dirComponents = normDir.split("/");
+  for (let i = 1; i < dirComponents.length; i++) {
+    if (testId.startsWith(dirComponents.slice(i).join("/") + "/")) {
+      return `${dirComponents.slice(0, i).join("/")}/${testId}`;
+    }
+  }
+  return `${normDir}/${testId}`;
+}

@@ -933,17 +933,19 @@ export class TaskProvider implements vscode.TaskProvider {
 
   private functionalTestsRequirementsExec(): string {
     // Use additionalReqsPerApp configuration to install additional dependencies for current app.
-    let addReqsExec = "";
+    const steps = ["source /opt/venv/bin/activate"];
     if (this.additionalReqs) {
-      addReqsExec = `${this.additionalReqs} &&`;
-      console.log(`Ledger: Installing additional dependencies : ${addReqsExec}`);
+      steps.push(this.additionalReqs);
+      console.log(`Ledger: Installing additional dependencies : ${this.additionalReqs}`);
     }
-    const reqFilePath = this.standaloneTestsDir + "/requirements.txt";
-    if (this.swapTestsDir) {
-      const swapReqFilePath = this.swapTestsDir + "/requirements.txt";
-      addReqsExec = `${addReqsExec} [ -f ${swapReqFilePath} ] && pip install -r ${swapReqFilePath} &&`;
+    // One independent step per tests directory: a directory without requirements.txt is skipped.
+    for (const testsDir of [this.standaloneTestsDir, this.swapTestsDir]) {
+      if (testsDir) {
+        const reqFilePath = testsDir + "/requirements.txt";
+        steps.push(`{ [ ! -f ${reqFilePath} ] || pip install -r ${reqFilePath}; }`);
+      }
     }
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'source /opt/venv/bin/activate && ${addReqsExec} [ -f ${reqFilePath} ] && pip install -r ${reqFilePath}'`;
+    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${steps.join(" && ")}'`;
     return exec;
   }
 

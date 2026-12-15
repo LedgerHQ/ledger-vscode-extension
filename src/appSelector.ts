@@ -65,7 +65,6 @@ export interface App {
   swapDependencies?: SwapDependency[];
   // If the app has a swap tests directory, the tests list is parsed here
   swapTestsList?: string[];
-  swapSelectedTests?: string[];
   // If the app has a functional tests directory, the tests list is parsed here
   functionalTestsList?: string[];
   selectedTests?: string[];

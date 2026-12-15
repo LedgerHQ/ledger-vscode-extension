@@ -27,7 +27,8 @@ let udevRulesDone: boolean = false;
 
 type CustomTaskFunction = () => void;
 
-const TESTS_TASK_NAMES = ["Run Tests", "Tests with Display", "Tests on Device", "Generate Snapshots"];
+// Tasks that run the functional tests. extension.ts uses this list too, so that the two cannot differ.
+export const TESTS_TASK_NAMES = ["Run Tests", "Tests with Display", "Tests on Device", "Generate Snapshots"];
 
 export interface ChecksList {
   selected: string;

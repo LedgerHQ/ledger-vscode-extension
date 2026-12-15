@@ -8,6 +8,7 @@ import {
   setSelectedCheck,
   getChecks,
   showChecks,
+  TESTS_TASK_NAMES,
 } from "./taskProvider";
 import { TargetSelector } from "./targetSelector";
 import { StatusBarManager } from "./statusBar";
@@ -242,24 +243,14 @@ export function activate(context: vscode.ExtensionContext) {
   // This event is fired when the user selects tests to run
   context.subscriptions.push(
     onTestsSelectedEvent(() => {
-      taskProvider.regenerateSubset([
-        "Run Tests",
-        "Tests with Display",
-        "Tests on Device",
-        "Generate Snapshots",
-      ]);
+      taskProvider.regenerateSubset(TESTS_TASK_NAMES);
     }),
   );
 
   // This event is fired when the user toggles verbose test output
   context.subscriptions.push(
     webview.onVerboseTestsChangedEvent(() => {
-      taskProvider.regenerateSubset([
-        "Run Tests",
-        "Tests with Display",
-        "Tests on Device",
-        "Generate Snapshots",
-      ]);
+      taskProvider.regenerateSubset(TESTS_TASK_NAMES);
     }),
   );
 

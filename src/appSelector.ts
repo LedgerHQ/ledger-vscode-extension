@@ -762,28 +762,27 @@ interface TestsListConfig {
   settingsListKey: string;
   clearDir: () => void;
   setList: (list: string[]) => void;
-  setSelected: (tests: string[]) => void;
-  getLastList: () => string[];
-  getLastSelected: () => string[];
+}
+
+interface TestsListResult {
+  list: string[];
+  // The list differs from the one saved in the settings: the saved selection is not valid anymore.
+  changed: boolean;
 }
 
 // Get pytest tests list
-async function fetchTestsList(targetSelector: TargetSelector, config: TestsListConfig): Promise<[string[], string[]]> {
+async function fetchTestsList(targetSelector: TargetSelector, config: TestsListConfig): Promise<TestsListResult> {
   const testsPath = path.join(selectedApp!.folderUri.fsPath, config.testsDir);
   let testsList: string[] = [];
-  let selected: string[] = [];
   if (!fs.existsSync(testsPath)) {
     console.log(`Ledger: directory '${testsPath}' does not exist`);
     config.clearDir();
     config.setList([]);
-    config.setSelected([]);
-    return [[], []];
+    return { list: [], changed: false };
   }
 
-  const lastTests = config.getLastList();
-  const lastSelectedTests = config.getLastSelected();
+  const lastTests = getSetting(config.settingsListKey, selectedApp!.folderUri) as string[] | undefined;
   config.setList([]);
-  config.setSelected([]);
   let optionsExec: cp.ExecOptions = { cwd: selectedApp!.folderUri.fsPath, windowsHide: true, timeout: 60000 };
   if (platform === "win32") {
     let shell: string = "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
@@ -801,12 +800,12 @@ async function fetchTestsList(targetSelector: TargetSelector, config: TestsListC
     shellScript,
   ];
 
-  return new Promise<[string[], string[]]>((resolve) => {
+  return new Promise<TestsListResult>((resolve) => {
     cp.execFile("docker", getTestsListArgs, optionsExec, (error, stdout) => {
       if (error) {
         pushError(`Error while getting tests list: ${error.message}`);
         // Keep the other list: the merged refresh must still run.
-        resolve([[], []]);
+        resolve({ list: [], changed: false });
         return;
       }
 
@@ -824,18 +823,15 @@ async function fetchTestsList(targetSelector: TargetSelector, config: TestsListC
         }
       });
 
+      let changed = false;
       if (testsList.length > 1) {
         config.setList(testsList);
-        if ((lastTests && lastTests.length > 0 && JSON.stringify(testsList) !== JSON.stringify(lastTests)) || !lastTests) {
+        changed = JSON.stringify(testsList) !== JSON.stringify(lastTests);
+        if (changed) {
           updateSetting(config.settingsListKey, testsList, selectedApp!.folderUri);
         }
-        else if (lastTests && lastTests.length > 0 && JSON.stringify(testsList) === JSON.stringify(lastTests) && lastSelectedTests && lastSelectedTests.length > 0) {
-          selected = lastSelectedTests as string[];
-          config.setSelected(selected);
-          console.log(`Selected tests from settings: ${selected}`);
-        }
       }
-      resolve([testsList, selected]);
+      resolve({ list: testsList, changed });
     });
   });
 }
@@ -850,9 +846,6 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
       settingsListKey: "testsList",
       clearDir: () => { selectedApp!.standaloneTestsDir = undefined; },
       setList: (list) => { selectedApp!.functionalTestsList = list; },
-      setSelected: (tests) => { selectedApp!.selectedTests = tests; },
-      getLastList: () => getSetting("testsList", selectedApp!.folderUri) as string[],
-      getLastSelected: () => getSetting("selectedTests", selectedApp!.folderUri) as string[],
     };
   }
 
@@ -862,13 +855,6 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
       settingsListKey: "swapTestsList",
       clearDir: () => { selectedApp!.swapTestsDir = undefined; },
       setList: (list) => { selectedApp!.swapTestsList = list; },
-      setSelected: (tests) => { selectedApp!.swapSelectedTests = tests; },
-      getLastList: () => getSetting("swapTestsList", selectedApp!.folderUri) as string[],
-      // The webview saves the selection of both lists in the shared `selectedTests` setting.
-      getLastSelected: () => {
-        const swapDir = selectedApp!.swapTestsDir!.replace(/^\.\//, "").replace(/\/$/, "");
-        return ((getSetting("selectedTests", selectedApp!.folderUri) as string[] | undefined) ?? []).filter(t => t.startsWith(swapDir + "/"));
-      },
     };
   }
 
@@ -881,18 +867,18 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
     await downloadAppSwapDependencies(false);
   }
 
-  const noTests: [string[], string[]] = [[], []];
-  const [
-    [standaloneList, standaloneSelected],
-    [swapList, swapSelected],
-  ] = await Promise.all([
+  const noTests: TestsListResult = { list: [], changed: false };
+  const [standalone, swap] = await Promise.all([
     standaloneConfig ? fetchTestsList(targetSelector, standaloneConfig) : Promise.resolve(noTests),
     swapConfig ? fetchTestsList(targetSelector, swapConfig) : Promise.resolve(noTests),
   ]);
 
-  const list = [...standaloneList, ...swapList];
-  const selected = [...standaloneSelected, ...swapSelected];
-  // Keep the restored selection of both lists, the tasks read it from here.
+  const list = [...standalone.list, ...swap.list];
+  // The webview saves the selection of both lists in the shared `selectedTests` setting. The selection is
+  // restored only if no list changed. Else every test is selected.
+  const lastSelected = (selectedApp ? getSetting("selectedTests", selectedApp.folderUri) as string[] | undefined : undefined) ?? [];
+  const selected = standalone.changed || swap.changed ? [] : lastSelected.filter(t => list.includes(t));
+  // The tasks read the selection from here.
   if (selectedApp) {
     selectedApp.selectedTests = selectedTestsAfterRefresh(selected);
   }

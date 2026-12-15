@@ -40,19 +40,20 @@ export function splitSelectedTests(
   return { standalone: normDir ?? "", swap: normSwapDir ?? "" };
 }
 
-// Shell command printed when no test is selected, so that the task ends without running any test.
-export const NO_TEST_SELECTED_COMMAND = "echo 'No test selected'";
+// Shell command used when no test is selected. It exits with 5, the pytest code for "no tests collected",
+// so that the task does not look successful.
+export const NO_TEST_SELECTED_COMMAND = "echo 'No test selected' && exit 5";
 
-// Chain one pytest invocation per non-empty target. Without any target, no test runs.
+// Run one pytest invocation per non-empty target. The swap tests run also when the standalone tests fail,
+// and the command fails if any run fails. Without any target, no test runs.
 export function buildPytestChain(targets: PytestTargets, baseArgs: string): string {
-  const parts: string[] = [];
-  if (targets.standalone) {
-    parts.push(`pytest ${targets.standalone} ${baseArgs}`);
+  const standalone = targets.standalone ? `pytest ${targets.standalone} ${baseArgs}` : "";
+  const swap = targets.swap ? `pytest ${targets.swap} ${baseArgs}` : "";
+  if (standalone && swap) {
+    // No shell variable: the command is quoted for the host shell too, which would expand it.
+    return `if ${standalone}; then ${swap}; else ${swap}; false; fi`;
   }
-  if (targets.swap) {
-    parts.push(`pytest ${targets.swap} ${baseArgs}`);
-  }
-  return parts.length > 0 ? parts.join(" && ") : NO_TEST_SELECTED_COMMAND;
+  return standalone || swap || NO_TEST_SELECTED_COMMAND;
 }
 
 // Selection the tasks use after a tests list refresh. Without restored selection the webview selects

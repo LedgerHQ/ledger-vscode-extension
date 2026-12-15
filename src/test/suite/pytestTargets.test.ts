@@ -90,21 +90,21 @@ suite("Pytest targets", () => {
     assert.strictEqual(buildPytestChain({ standalone: "", swap: "tests/swap" }, "--tb=short"), "pytest tests/swap --tb=short");
   });
 
-  test("buildPytestChain chains two pytest invocations", () => {
+  test("buildPytestChain runs the swap tests also when the standalone tests fail", () => {
     assert.strictEqual(
       buildPytestChain({ standalone: "tests/standalone", swap: "tests/swap" }, "--tb=short"),
-      "pytest tests/standalone --tb=short && pytest tests/swap --tb=short",
+      "if pytest tests/standalone --tb=short; then pytest tests/swap --tb=short; else pytest tests/swap --tb=short; false; fi",
     );
   });
 
   test("buildPytestChain prints a message and runs no test without targets", () => {
-    assert.strictEqual(buildPytestChain({ standalone: "", swap: "" }, "--tb=short"), "echo 'No test selected'");
+    assert.strictEqual(buildPytestChain({ standalone: "", swap: "" }, "--tb=short"), "echo 'No test selected' && exit 5");
   });
 
   test("deselecting every test targets nothing, so the chain runs no test", () => {
     const targets = splitSelectedTests([], "tests/standalone", "tests/swap");
     assert.deepStrictEqual(targets, { standalone: "", swap: "" });
-    assert.strictEqual(buildPytestChain(targets, "--tb=short"), "echo 'No test selected'");
+    assert.strictEqual(buildPytestChain(targets, "--tb=short"), "echo 'No test selected' && exit 5");
   });
 
   test("selectedTestsAfterRefresh keeps the restored selection", () => {

@@ -883,7 +883,9 @@ async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webvi
   const list = [...standalone.list, ...swap.list];
   // The webview saves the selection of both lists in the shared `selectedTests` setting. The selection is
   // restored only if no list changed. Else every test is selected.
-  const lastSelected = (app ? getSetting("selectedTests", app.folderUri) as string[] | undefined : undefined) ?? [];
+  // getSetting returns "" when the setting is not set.
+  const savedSelection = app ? getSetting("selectedTests", app.folderUri) : undefined;
+  const lastSelected = Array.isArray(savedSelection) ? savedSelection : [];
   const selected = standalone.changed || swap.changed ? [] : lastSelected.filter(t => list.includes(t));
   // The tasks read the selection from here.
   if (app) {

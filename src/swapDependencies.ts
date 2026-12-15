@@ -137,6 +137,12 @@ async function extractZip(zip: Uint8Array, destDir: string) {
   }
 }
 
+// Called with a short description of each download, for example "app-ethereum 1.24.0 (5 devices)".
+export interface DownloadEvents {
+  onStart: (label: string) => void;
+  onDone: (label: string) => void;
+}
+
 // Download the swap dependencies binaries of the `test-binaries` releases and extract them. Returns the errors messages, if any.
 // Without `checkForUpdates`, binaries that were already downloaded are kept without contacting GitHub.
 export async function downloadSwapDependencies(
@@ -144,6 +150,7 @@ export async function downloadSwapDependencies(
   swapTestsDir: string,
   deps: SwapDependency[],
   checkForUpdates: boolean = true,
+  events?: DownloadEvents,
 ): Promise<string[]> {
   const conftestPath = path.join(appRoot, swapTestsDir, "conftest.py");
   const { mainDir, libsDir } = fs.existsSync(conftestPath) ? parseConftestDirs(fs.readFileSync(conftestPath, "utf8")) : {};
@@ -169,6 +176,8 @@ export async function downloadSwapDependencies(
     if (!releases.has(releaseKey)) {
       releases.set(releaseKey, asset ? getRelease(repoSlug, token) : getLatestRelease(repoSlug, token));
     }
+    const repoName = repoSlug.split("/").pop()!;
+    let downloadLabel = "";
     try {
       const { version, assets } = await releases.get(releaseKey)!;
       const downloaded = asset ? `${asset}@${version}` : `release@${version}`;
@@ -180,6 +189,8 @@ export async function downloadSwapDependencies(
         if (assetId === undefined) {
           throw new Error(`asset ${asset} not found in ${repoSlug} release '${RELEASE_TAG}'`);
         }
+        downloadLabel = `${repoName} ${asset}`;
+        events?.onStart(downloadLabel);
         const zip = await downloadAsset(repoSlug, assetId, token);
         // Invalidate the marker first: a failed extraction must not look like a valid download.
         fs.rmSync(commitPath, { force: true });
@@ -191,6 +202,8 @@ export async function downloadSwapDependencies(
         if (elfs.length === 0) {
           throw new Error(`no ${prefix}<device>.elf asset in ${repoSlug} release ${version}`);
         }
+        downloadLabel = `${repoName} ${version} (${elfs.length} devices)`;
+        events?.onStart(downloadLabel);
         fs.rmSync(commitPath, { force: true });
         for (const [name, assetId] of elfs) {
           const device = name.slice(prefix.length, -".elf".length);
@@ -201,6 +214,7 @@ export async function downloadSwapDependencies(
         }
       }
       fs.writeFileSync(commitPath, downloaded);
+      events?.onDone(downloadLabel);
     }
     catch (error) {
       // Keep binaries downloaded earlier when GitHub cannot be reached.

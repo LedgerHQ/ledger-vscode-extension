@@ -1047,6 +1047,46 @@ const SWAP_UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const lastSwapUpdateCheck = new Map<string, number>();
 const swapDownloads = new Map<string, { promise: Promise<boolean>; checkForUpdates: boolean }>();
 
+// Download the swap dependencies of an app. A progress notification shows only when a download starts,
+// and a message lists the downloads at the end: no notification when the binaries are up to date.
+async function downloadWithNotifications(app: App, checkForUpdates: boolean): Promise<string[]> {
+  const downloaded: string[] = [];
+  let progress: vscode.Progress<{ message?: string }> | undefined;
+  let currentLabel = "";
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let shown = false;
+  const onStart = (label: string) => {
+    currentLabel = label;
+    progress?.report({ message: label });
+    if (!shown) {
+      shown = true;
+      void vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: "Downloading the swap tests dependencies" },
+        (p) => {
+          progress = p;
+          p.report({ message: currentLabel });
+          return finished;
+        },
+      );
+    }
+  };
+  try {
+    return await downloadSwapDependencies(app.folderUri.fsPath, app.swapTestsDir!, app.swapDependencies!, checkForUpdates, {
+      onStart,
+      onDone: label => downloaded.push(label),
+    });
+  }
+  finally {
+    finish();
+    if (downloaded.length > 0) {
+      void vscode.window.showInformationMessage(`Swap tests dependencies downloaded: ${downloaded.join(", ")}`);
+    }
+  }
+}
+
 // Download the swap dependencies of the selected app. Returns false if binaries are missing.
 // A call made during a download of the same app waits for that download. If that download does not
 // check for updates and the call does, the update check runs after it.
@@ -1063,10 +1103,7 @@ export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Pr
   const lastCheck = lastSwapUpdateCheck.get(key);
   const check = checkForUpdates && (lastCheck === undefined || Date.now() - lastCheck > SWAP_UPDATE_CHECK_INTERVAL_MS);
   const promise: Promise<boolean> = (running?.promise ?? Promise.resolve(true))
-    .then(() => vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Window, title: "Downloading the swap tests dependencies" },
-      () => downloadSwapDependencies(key, app.swapTestsDir!, app.swapDependencies!, check),
-    ))
+    .then(() => downloadWithNotifications(app, check))
     .then((errors) => {
       if (check) {
         lastSwapUpdateCheck.set(key, Date.now());

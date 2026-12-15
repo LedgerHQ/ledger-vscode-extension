@@ -757,7 +757,6 @@ function getTestsListShellScript(targetSelector: TargetSelector, testsDir: strin
         fi${quotesAroundBashCommand}`;
 }
 
-// Get pytest tests list
 interface TestsListConfig {
   testsDir: string;
   settingsListKey: string;
@@ -769,6 +768,7 @@ interface TestsListConfig {
   refreshWebView: (webView: Webview, result: { list: string[]; selected: string[] } | null) => void;
 }
 
+// Get pytest tests list
 async function fetchTestsList(targetSelector: TargetSelector, config: TestsListConfig, webView?: Webview): Promise<[string[], string[]]> {
   const testsPath = path.join(selectedApp!.folderUri.fsPath, config.testsDir);
   let testsList: string[] = [];

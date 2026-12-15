@@ -788,7 +788,6 @@ async function fetchTestsList(targetSelector: TargetSelector, config: TestsListC
   const lastSelectedTests = config.getLastSelected();
   config.setList([]);
   config.setSelected([]);
-  // let testsList: string[] = [];
   let optionsExec: cp.ExecOptions = { cwd: selectedApp!.folderUri.fsPath, windowsHide: true, timeout: 60000 };
   if (platform === "win32") {
     let shell: string = "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";

@@ -22,10 +22,14 @@ const LIBS_DIR = "tests/swap/.test_dependencies/libraries";
 const MARKER = ".test-binaries-commit";
 const EXCHANGE = [deps[0]];
 const ETHEREUM = [deps[1]];
+const ETHEREUM_RELEASE = [{ gitRepoUrl: "https://github.com/LedgerHQ/app-ethereum", useCase: "default" }];
 
 interface FakeGithub {
   commit: string;
   assets: Record<string, Uint8Array>;
+  // Latest release, used by the `default` use case.
+  latestTag: string;
+  latestAssets: Record<string, Uint8Array>;
   releaseStatus: number;
   unreachable: boolean;
   calls: string[];
@@ -56,6 +60,8 @@ async function withFakeGithub(body: (env: Env) => Promise<void>, conftest: strin
   const github: FakeGithub = {
     commit: "sha1",
     assets: {},
+    latestTag: "1.0.0",
+    latestAssets: {},
     releaseStatus: 200,
     unreachable: false,
     calls: [],
@@ -70,6 +76,8 @@ async function withFakeGithub(body: (env: Env) => Promise<void>, conftest: strin
     }
     const apiPath = url.replace("https://api.github.com/", "");
     const names = Object.keys(github.assets);
+    // Asset ids: test-binaries assets from 1, latest release assets from 1001.
+    const latestNames = Object.keys(github.latestAssets);
     let match: RegExpMatchArray | null;
     if (github.releaseStatus !== 200) {
       return new Response("", { status: github.releaseStatus });
@@ -80,8 +88,13 @@ async function withFakeGithub(body: (env: Env) => Promise<void>, conftest: strin
     if (/^repos\/[^/]+\/[^/]+\/releases\/tags\/test-binaries$/.test(apiPath)) {
       return json({ assets: names.map((name, index) => ({ name, id: index + 1 })) });
     }
+    if (/^repos\/[^/]+\/[^/]+\/releases\/latest$/.test(apiPath)) {
+      return json({ ["tag_name"]: github.latestTag, assets: latestNames.map((name, index) => ({ name, id: index + 1001 })) });
+    }
     if ((match = apiPath.match(/^repos\/[^/]+\/[^/]+\/releases\/assets\/(\d+)$/))) {
-      return new Response(github.assets[names[Number(match[1]) - 1]], { status: 200 });
+      const id = Number(match[1]);
+      const data = id > 1000 ? github.latestAssets[latestNames[id - 1001]] : github.assets[names[id - 1]];
+      return new Response(data, { status: 200 });
     }
     return new Response("", { status: 404 });
   }) as typeof fetch;
@@ -120,6 +133,11 @@ suite("Swap dependencies", () => {
       { repoSlug: "LedgerHQ/app-exchange", destDir: "m/app-exchange", asset: "dbg_use_test_keys.zip" },
       { repoSlug: "LedgerHQ/app-ethereum", destDir: "l/app-ethereum", asset: "use_test_keys.zip" },
     ]);
+  });
+
+  test("planDownloads uses the latest release (no asset) for the default use case", () => {
+    const plan = planDownloads(ETHEREUM_RELEASE, { mainDir: "m", libsDir: "l" });
+    assert.deepStrictEqual(plan, [{ repoSlug: "LedgerHQ/app-ethereum", destDir: "l/app-ethereum", asset: undefined }]);
   });
 
   test("planDownloads treats app-exchange-dev as the main app too", () => {
@@ -168,6 +186,39 @@ suite("Swap dependencies", () => {
   });
 
   suite("downloadSwapDependencies", () => {
+    test("default use case: downloads the elf of each device of the latest release", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.latestTag = "1.24.0";
+      github.latestAssets["app-1.24.0-flex.elf"] = new TextEncoder().encode("eth-flex");
+      github.latestAssets["app-1.24.0-apex_p.elf"] = new TextEncoder().encode("eth-apex_p");
+      github.latestAssets["app-1.24.0-flex.elf.sha256"] = new TextEncoder().encode("not an elf");
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE), []);
+      const destDir = path.join(appRoot, LIBS_DIR, "app-ethereum");
+      assert.strictEqual(fs.readFileSync(path.join(destDir, "build/flex/bin/app.elf"), "utf8"), "eth-flex");
+      assert.strictEqual(fs.readFileSync(path.join(destDir, "build/apex_p/bin/app.elf"), "utf8"), "eth-apex_p");
+      assert.strictEqual(fs.readFileSync(path.join(destDir, MARKER), "utf8"), "release@1.24.0");
+      assert.strictEqual(github.assetCalls(), 2);
+    }));
+
+    test("default use case: downloads again only when the release tag changes", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.latestAssets["app-1.0.0-flex.elf"] = new TextEncoder().encode("v1");
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
+      assert.strictEqual(github.assetCalls(), 1);
+      github.latestTag = "1.1.0";
+      github.latestAssets = {};
+      github.latestAssets["app-1.1.0-flex.elf"] = new TextEncoder().encode("v2");
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE), []);
+      assert.strictEqual(github.assetCalls(), 2);
+      const elfPath = path.join(appRoot, LIBS_DIR, "app-ethereum/build/flex/bin/app.elf");
+      assert.strictEqual(fs.readFileSync(elfPath, "utf8"), "v2");
+    }));
+
+    test("default use case: returns an error when the latest release has no elf", () => withFakeGithub(async ({ appRoot }) => {
+      const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
+      assert.strictEqual(errors.length, 1);
+      assert.match(errors[0], /no app-1\.0\.0-<device>\.elf asset/);
+    }));
+
     test("downloads and extracts the zips and writes the commit marker", () => withFakeGithub(async ({ appRoot, github }) => {
       github.assets["dbg_use_test_keys.zip"] = makeZip([["build/stax/bin/app.elf", "exchange-elf"]]);
       github.assets["use_test_keys.zip"] = makeZip([["build/flex/bin/app.elf", "eth-elf"]]);

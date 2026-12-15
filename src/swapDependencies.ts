@@ -40,7 +40,8 @@ interface ReleaseInfo {
 
 // Read the dependencies directories configured in the swap conftest.py (ragger options).
 export function parseConftestDirs(conftest: string): ConftestDirs {
-  const read = (option: string) => conftest.match(new RegExp(`${option}\\s*=\\s*["']([^"']+?)/?["']`))?.[1];
+  // No "#" before the option on its line: a commented-out assignment does not match.
+  const read = (option: string) => conftest.match(new RegExp(`^[^#\\n]*\\b${option}\\s*=\\s*["']([^"']+?)/?["']`, "m"))?.[1];
   return { mainDir: read("MAIN_APP_DIR"), libsDir: read("SIDELOADED_APPS_DIR") };
 }
 

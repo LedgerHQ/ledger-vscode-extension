@@ -123,6 +123,13 @@ suite("Swap dependencies", () => {
     });
   });
 
+  test("parseConftestDirs skips a commented-out assignment", () => {
+    assert.deepStrictEqual(parseConftestDirs(`# configuration.OPTIONAL.MAIN_APP_DIR = "old"\n${CONFTEST}`), {
+      mainDir: "tests/swap/.test_dependencies/main",
+      libsDir: "tests/swap/.test_dependencies/libraries",
+    });
+  });
+
   test("parseConftestDirs returns undefined when dirs are missing", () => {
     assert.deepStrictEqual(parseConftestDirs("pytest_plugins = ()"), { mainDir: undefined, libsDir: undefined });
   });

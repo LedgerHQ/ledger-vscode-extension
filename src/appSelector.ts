@@ -1021,7 +1021,7 @@ const swapDownload = coalescedByKey<boolean>();
 
 // Download the swap dependencies of an app. A progress notification shows only when a download starts,
 // and a message lists the downloads at the end: no notification when the binaries are up to date.
-async function downloadWithNotifications(app: App, checkForUpdates: boolean): Promise<string[]> {
+async function downloadWithNotifications(app: App, checkForUpdates: boolean, onCheckFailed: () => void): Promise<string[]> {
   const downloaded: string[] = [];
   let progress: vscode.Progress<{ message?: string }> | undefined;
   let currentLabel = "";
@@ -1049,6 +1049,7 @@ async function downloadWithNotifications(app: App, checkForUpdates: boolean): Pr
     return await downloadSwapDependencies(app.folderUri.fsPath, app.swapTestsDir!, app.swapDependencies!, checkForUpdates, {
       onStart,
       onDone: label => downloaded.push(label),
+      onCheckFailed,
     });
   }
   finally {
@@ -1071,8 +1072,12 @@ export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Pr
   return swapDownload(key, checkForUpdates, async () => {
     const lastCheck = lastSwapUpdateCheck.get(key);
     const check = checkForUpdates && (lastCheck === undefined || Date.now() - lastCheck > SWAP_UPDATE_CHECK_INTERVAL_MS);
-    const errors = await downloadWithNotifications(app, check);
-    if (check) {
+    let checkFailed = false;
+    const errors = await downloadWithNotifications(app, check, () => {
+      checkFailed = true;
+    });
+    // A failed check (offline, rate limit) is done again at the next call, not after the interval.
+    if (check && !checkFailed && errors.length === 0) {
       lastSwapUpdateCheck.set(key, Date.now());
     }
     errors.forEach(error => pushError(`Swap tests dependency: ${error}`));

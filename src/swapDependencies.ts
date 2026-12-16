@@ -150,6 +150,8 @@ async function extractZip(zip: Uint8Array, destDir: string) {
 export interface DownloadEvents {
   onStart: (label: string) => void;
   onDone: (label: string) => void;
+  // The update check failed, and the binaries downloaded earlier are kept.
+  onCheckFailed?: () => void;
 }
 
 // Download the swap dependencies binaries of the `test-binaries` releases and extract them. Returns the errors messages, if any.
@@ -238,6 +240,9 @@ export async function downloadSwapDependencies(
       // Keep binaries downloaded earlier when GitHub cannot be reached.
       if (!fs.existsSync(commitPath)) {
         errors.push(`Download of ${label} failed: ${error instanceof Error ? error.message : error}`);
+      }
+      else {
+        events?.onCheckFailed?.();
       }
     }
   }

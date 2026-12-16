@@ -289,7 +289,10 @@ suite("Swap dependencies", () => {
       github.assets["use_test_keys.zip"] = makeZip([["app.elf", "v1"]]);
       await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM);
       github.unreachable = true;
-      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM), []);
+      let checkFailed = 0;
+      const events = { onStart: () => {}, onDone: () => {}, onCheckFailed: () => checkFailed++ };
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, true, events), []);
+      assert.strictEqual(checkFailed, 1);
       const destDir = path.join(appRoot, LIBS_DIR, "app-ethereum");
       assert.strictEqual(fs.readFileSync(path.join(destDir, "app.elf"), "utf8"), "v1");
       assert.strictEqual(fs.readFileSync(path.join(destDir, MARKER), "utf8"), "use_test_keys.zip@sha1");

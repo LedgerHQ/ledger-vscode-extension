@@ -473,8 +473,10 @@ export class TaskProvider implements vscode.TaskProvider {
     const task = this.getTaskByName(taskName);
     if (task) {
       // Only downloads the swap dependencies that are not there yet. The download errors are already
-      // shown: without the binaries the tests would fail with an unclear message, so they do not start.
-      if (TESTS_TASK_NAMES.includes(taskName) && !(await downloadAppSwapDependencies(false))) {
+      // shown: without the binaries the swap tests would fail with an unclear message, so they do not start.
+      // Standalone tests do not need these binaries.
+      const swapTarget = splitSelectedTests(this.selectedTests, this.standaloneTestsDir, this.swapTestsDir).swap;
+      if (TESTS_TASK_NAMES.includes(taskName) && swapTarget && !(await downloadAppSwapDependencies(false))) {
         vscode.window.showErrorMessage(`${taskName} not started: the swap tests dependencies are missing.`);
         return;
       }

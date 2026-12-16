@@ -139,9 +139,16 @@ suite("Pytest targets", () => {
     assert.deepStrictEqual(mergeSelection(results, [SWAP_TEST, "tests/old/test_z.py::test_z"]).selected, [SWAP_TEST]);
   });
 
-  test("mergeSelection keeps the saved selection when a collection failed", () => {
-    const results = [{ list: [STANDALONE_TEST], changed: true }, { list: [], changed: false, failed: true }];
+  test("mergeSelection keeps the saved IDs of a failed collection", () => {
+    const results = [{ list: [STANDALONE_TEST], changed: false }, { list: [], changed: false, failedDir: SWAP }];
     assert.deepStrictEqual(mergeSelection(results, [SWAP_TEST]), { list: [STANDALONE_TEST], selected: [SWAP_TEST] });
+  });
+
+  test("mergeSelection selects all tests of a changed list next to a failed collection", () => {
+    const newTest = "tests/standalone/test_new.py::test_new";
+    const results = [{ list: [STANDALONE_TEST, newTest], changed: true }, { list: [], changed: false, failedDir: `./${SWAP}/` }];
+    const selected = mergeSelection(results, [SWAP_TEST, "tests/standalone/test_old.py::test_old"]).selected;
+    assert.deepStrictEqual(selected, [STANDALONE_TEST, newTest, SWAP_TEST]);
   });
 
   test("mergeSelection selects nothing when the setting is not set", () => {

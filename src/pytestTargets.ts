@@ -83,20 +83,24 @@ export interface TestsListResult {
   list: string[];
   // The list differs from the one saved in the settings: the saved selection is not valid anymore.
   changed: boolean;
-  // The collection failed: the list is empty, but the tests of the saved selection may still exist.
-  failed?: boolean;
+  // Set when the collection failed: the list is empty, but the saved tests of this directory may still exist.
+  failedDir?: string;
 }
 
 // Merge the tests lists and restore the saved selection. The selection is restored only if no list
 // changed: else every test is selected. `saved` is the `selectedTests` setting, "" when it is not set.
-// If a collection failed, the saved selection is kept as it is: dropping its IDs could leave an empty
-// selection, and the tasks would then run all the tests.
+// If a collection failed, the saved IDs of its directory are kept: dropping them could leave an empty
+// selection, and the tasks would then run all the tests. The lists that loaded follow the rule above.
 export function mergeSelection(results: TestsListResult[], saved: unknown): { list: string[]; selected: string[] } {
   const list = results.flatMap(result => result.list);
   const savedIds = Array.isArray(saved) ? saved as string[] : [];
-  if (results.some(result => result.failed)) {
-    return { list, selected: savedIds };
+  const failedDirs = results.flatMap(result => (result.failedDir ? [normalizeDir(result.failedDir) + "/"] : []));
+  const changed = results.some(result => result.changed);
+  if (failedDirs.length === 0) {
+    return { list, selected: changed ? [] : savedIds.filter(id => list.includes(id)) };
   }
-  const selected = results.some(result => result.changed) ? [] : savedIds.filter(id => list.includes(id));
-  return { list, selected };
+  const keptFailed = savedIds.filter(id => failedDirs.some(dir => id.startsWith(dir)));
+  // An empty selection means "all tests": with kept IDs, "all tests" of the loaded lists must be explicit.
+  const loadedSelected = changed ? list : savedIds.filter(id => list.includes(id));
+  return { list, selected: [...loadedSelected, ...keptFailed] };
 }

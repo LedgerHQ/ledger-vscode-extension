@@ -799,7 +799,7 @@ async function fetchTestsList(app: App, targetSelector: TargetSelector, config: 
       if (error) {
         pushError(`Error while getting tests list: ${error.message}`);
         // Keep the other list: the merged refresh must still run.
-        resolve({ list: [], changed: false, failed: true });
+        resolve({ list: [], changed: false, failedDir: config.testsDir });
         return;
       }
 

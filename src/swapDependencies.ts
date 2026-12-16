@@ -69,13 +69,26 @@ export function getGithubToken(): string | undefined {
   }
 }
 
+// GitHub could not answer: no network, rate limit or server error. The check is done again at the next
+// call. Other errors (missing release, asset or file) come from the configuration: they do not change soon.
+class GithubUnreachableError extends Error {}
+
+function isUnreachable(res: Response): boolean {
+  return res.status >= 500 || ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0");
+}
+
 async function github(apiPath: string, token: string | undefined, accept = "application/vnd.github+json"): Promise<Response> {
   const headers = new Headers();
   headers.set("Accept", accept);
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  return fetch(`https://api.github.com/${apiPath}`, { headers });
+  try {
+    return await fetch(`https://api.github.com/${apiPath}`, { headers });
+  }
+  catch (error) {
+    throw new GithubUnreachableError(`GitHub cannot be reached: ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 // Error message of a failed GitHub API response: rate limit, or release not found.
@@ -100,7 +113,8 @@ async function getRelease(repoSlug: string, token: string | undefined): Promise<
   const release = await github(`repos/${repoSlug}/releases/tags/${RELEASE_TAG}`, token);
   if (!ref.ok || !release.ok) {
     const failed = ref.ok ? release : ref;
-    throw new Error(failed.status === 404 ? missingPreReleaseMessage(repoSlug) : httpErrorMessage(failed, `${repoSlug} release '${RELEASE_TAG}'`));
+    const message = failed.status === 404 ? missingPreReleaseMessage(repoSlug) : httpErrorMessage(failed, `${repoSlug} release '${RELEASE_TAG}'`);
+    throw isUnreachable(failed) ? new GithubUnreachableError(message) : new Error(message);
   }
   const assets = (await release.json() as { assets: { name: string; id: number }[] }).assets;
   return {
@@ -113,7 +127,8 @@ async function getRelease(repoSlug: string, token: string | undefined): Promise<
 async function getLatestRelease(repoSlug: string, token: string | undefined): Promise<ReleaseInfo> {
   const release = await github(`repos/${repoSlug}/releases/latest`, token);
   if (!release.ok) {
-    throw new Error(httpErrorMessage(release, `${repoSlug} latest release`));
+    const message = httpErrorMessage(release, `${repoSlug} latest release`);
+    throw isUnreachable(release) ? new GithubUnreachableError(message) : new Error(message);
   }
   const data = await release.json() as Record<string, unknown>;
   const assets = data.assets as { name: string; id: number }[];
@@ -123,7 +138,7 @@ async function getLatestRelease(repoSlug: string, token: string | undefined): Pr
 async function downloadAsset(repoSlug: string, assetId: number, token: string | undefined): Promise<Uint8Array> {
   const res = await github(`repos/${repoSlug}/releases/assets/${assetId}`, token, "application/octet-stream");
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+    throw isUnreachable(res) ? new GithubUnreachableError(`HTTP ${res.status}`) : new Error(`HTTP ${res.status}`);
   }
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -156,7 +171,7 @@ function removeOldBinaries(destPath: string) {
 export interface DownloadEvents {
   onStart: (label: string) => void;
   onDone: (label: string) => void;
-  // The update check failed, and the binaries downloaded earlier are kept.
+  // GitHub could not answer (no network, rate limit, server error): the check must be done again soon.
   onCheckFailed?: () => void;
 }
 
@@ -251,7 +266,7 @@ export async function downloadSwapDependencies(
       if (!fs.existsSync(commitPath)) {
         errors.push(`Download of ${label} failed: ${error instanceof Error ? error.message : error}`);
       }
-      else {
+      if (error instanceof GithubUnreachableError) {
         events?.onCheckFailed?.();
       }
     }

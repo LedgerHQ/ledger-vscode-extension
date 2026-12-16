@@ -1076,8 +1076,9 @@ export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Pr
     const errors = await downloadWithNotifications(app, check, () => {
       checkFailed = true;
     });
-    // A failed check (offline, rate limit) is done again at the next call, not after the interval.
-    if (check && !checkFailed && errors.length === 0) {
+    // A check that did not reach GitHub (offline, rate limit) is done again at the next call. A check that
+    // reached GitHub waits for the interval, also when it found a configuration error: this limits the API calls.
+    if (check && !checkFailed) {
       lastSwapUpdateCheck.set(key, Date.now());
     }
     errors.forEach(error => pushError(`Swap tests dependency: ${error}`));

@@ -359,6 +359,17 @@ suite("Swap dependencies", () => {
       assert.ok(errors[0].includes("If you need use_test_keys, add it to use_cases"), errors[0]);
     }));
 
+    test("reports a failed check for a server error, not for a missing pre-release", () => withFakeGithub(async ({ appRoot, github }) => {
+      let checkFailed = 0;
+      const events = { onStart: () => {}, onDone: () => {}, onCheckFailed: () => checkFailed++ };
+      github.releaseStatus = 404;
+      assert.strictEqual((await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, true, events)).length, 1);
+      assert.strictEqual(checkFailed, 0);
+      github.releaseStatus = 503;
+      assert.strictEqual((await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, true, events)).length, 1);
+      assert.strictEqual(checkFailed, 1);
+    }));
+
     test("returns an error that tells how to fix a missing pre-release", () => withFakeGithub(async ({ appRoot, github }) => {
       github.releaseStatus = 404;
       const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM);

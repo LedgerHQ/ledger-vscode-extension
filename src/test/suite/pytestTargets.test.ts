@@ -139,6 +139,11 @@ suite("Pytest targets", () => {
     assert.deepStrictEqual(mergeSelection(results, [SWAP_TEST, "tests/old/test_z.py::test_z"]).selected, [SWAP_TEST]);
   });
 
+  test("mergeSelection keeps the saved selection when a collection failed", () => {
+    const results = [{ list: [STANDALONE_TEST], changed: true }, { list: [], changed: false, failed: true }];
+    assert.deepStrictEqual(mergeSelection(results, [SWAP_TEST]), { list: [STANDALONE_TEST], selected: [SWAP_TEST] });
+  });
+
   test("mergeSelection selects nothing when the setting is not set", () => {
     const results = [{ list: [STANDALONE_TEST], changed: false }];
     assert.deepStrictEqual(mergeSelection(results, "").selected, []);

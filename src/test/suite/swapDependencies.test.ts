@@ -239,6 +239,23 @@ suite("Swap dependencies", () => {
       assert.strictEqual(github.assetCalls(), 0);
     }));
 
+    test("default use case: an invalid device name keeps the previous binaries", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.latestAssets["app-1.0.0-flex.elf"] = new TextEncoder().encode("v1");
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE), []);
+      github.latestTag = "1.1.0";
+      github.latestAssets = {};
+      github.latestAssets["app-1.1.0-flex.elf"] = new TextEncoder().encode("v2");
+      github.latestAssets["app-1.1.0-../x.elf"] = new TextEncoder().encode("bad");
+      let started = 0;
+      const events = { onStart: () => started++, onDone: () => {} };
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE, true, events);
+      const destDir = path.join(appRoot, LIBS_DIR, "app-ethereum");
+      assert.strictEqual(fs.readFileSync(path.join(destDir, "build/flex/bin/app.elf"), "utf8"), "v1");
+      assert.strictEqual(fs.readFileSync(path.join(destDir, MARKER), "utf8"), "release@1.0.0");
+      assert.strictEqual(started, 0);
+      assert.strictEqual(github.assetCalls(), 1);
+    }));
+
     test("default use case: returns an error when the latest release has no elf", () => withFakeGithub(async ({ appRoot }) => {
       const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
       assert.strictEqual(errors.length, 1);

@@ -225,16 +225,18 @@ export async function downloadSwapDependencies(
           throw new Error(`the latest release (${version}) of ${repoSlug} has no ${prefix}<device>.elf file. `
             + `If the repository publishes a '${RELEASE_TAG}' pre-release, set a use case that it provides in ledger_app.toml.`);
         }
+        // The device comes from the asset name: it must not change the folder the file is written to.
+        // Check all names before anything is removed, so that an invalid name keeps the previous binaries.
+        const devices = elfs.map(([name, assetId]) => ({ name, assetId, device: name.slice(prefix.length, -".elf".length) }));
+        const invalid = devices.find(({ device }) => !/^[a-z0-9_]+$/.test(device));
+        if (invalid) {
+          throw new Error(`the latest release (${version}) of ${repoSlug} has an asset with an invalid device name: ${invalid.name}`);
+        }
         downloadLabel = `${repoName} ${version} (${elfs.length} devices)`;
         events?.onStart(downloadLabel);
         fs.rmSync(commitPath, { force: true });
         removeOldBinaries(destPath);
-        for (const [name, assetId] of elfs) {
-          const device = name.slice(prefix.length, -".elf".length);
-          // The device comes from the asset name: it must not change the folder the file is written to.
-          if (!/^[a-z0-9_]+$/.test(device)) {
-            throw new Error(`the latest release (${version}) of ${repoSlug} has an asset with an invalid device name: ${name}`);
-          }
+        for (const { assetId, device } of devices) {
           const elfPath = path.join(destPath, "build", device, "bin", "app.elf");
           const data = await downloadAsset(repoSlug, assetId, token);
           await fs.promises.mkdir(path.dirname(elfPath), { recursive: true });

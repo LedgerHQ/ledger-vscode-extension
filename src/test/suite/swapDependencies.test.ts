@@ -220,6 +220,16 @@ suite("Swap dependencies", () => {
       assert.strictEqual(fs.readFileSync(elfPath, "utf8"), "v2");
     }));
 
+    test("removes the binaries of devices missing from the new version", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.assets["use_test_keys.zip"] = makeZip([["build/stax/bin/app.elf", "zip-stax"], ["build/flex/bin/app.elf", "zip-flex"]]);
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM), []);
+      github.latestAssets["app-1.0.0-flex.elf"] = new TextEncoder().encode("release-flex");
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE), []);
+      const buildDir = path.join(appRoot, LIBS_DIR, "app-ethereum", "build");
+      assert.strictEqual(fs.readFileSync(path.join(buildDir, "flex/bin/app.elf"), "utf8"), "release-flex");
+      assert.ok(!fs.existsSync(path.join(buildDir, "stax")));
+    }));
+
     test("default use case: rejects a device name that leaves the destination folder", () => withFakeGithub(async ({ appRoot, github }) => {
       github.latestAssets["app-1.0.0-../../../x.elf"] = new TextEncoder().encode("bad");
       const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);

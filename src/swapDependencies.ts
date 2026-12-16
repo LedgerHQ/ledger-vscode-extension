@@ -147,6 +147,12 @@ async function extractZip(zip: Uint8Array, destDir: string) {
 }
 
 // Called with a short description of each download, for example "app-ethereum 1.24.0 (5 devices)".
+// Remove the binaries of the previous version: the new source can hold fewer devices, and the
+// binaries of two sources must not stay side by side.
+function removeOldBinaries(destPath: string) {
+  fs.rmSync(path.join(destPath, "build"), { recursive: true, force: true });
+}
+
 export interface DownloadEvents {
   onStart: (label: string) => void;
   onDone: (label: string) => void;
@@ -209,6 +215,7 @@ export async function downloadSwapDependencies(
         const zip = await downloadAsset(repoSlug, assetId, token);
         // Invalidate the marker first: a failed extraction must not look like a valid download.
         fs.rmSync(commitPath, { force: true });
+        removeOldBinaries(destPath);
         await extractZip(zip, destPath);
       }
       else {
@@ -221,6 +228,7 @@ export async function downloadSwapDependencies(
         downloadLabel = `${repoName} ${version} (${elfs.length} devices)`;
         events?.onStart(downloadLabel);
         fs.rmSync(commitPath, { force: true });
+        removeOldBinaries(destPath);
         for (const [name, assetId] of elfs) {
           const device = name.slice(prefix.length, -".elf".length);
           // The device comes from the asset name: it must not change the folder the file is written to.

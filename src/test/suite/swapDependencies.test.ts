@@ -31,6 +31,8 @@ interface FakeGithub {
   latestTag: string;
   latestAssets: Record<string, Uint8Array>;
   releaseStatus: number;
+  // The repository is visible (public, or private with a valid token).
+  repoVisible: boolean;
   unreachable: boolean;
   calls: string[];
   assetCalls: () => number;
@@ -63,6 +65,7 @@ async function withFakeGithub(body: (env: Env) => Promise<void>, conftest: strin
     latestTag: "1.0.0",
     latestAssets: {},
     releaseStatus: 200,
+    repoVisible: true,
     unreachable: false,
     calls: [],
     assetCalls: () => github.calls.filter(call => call.includes("/releases/assets/")).length,
@@ -79,6 +82,9 @@ async function withFakeGithub(body: (env: Env) => Promise<void>, conftest: strin
     // Asset ids: test-binaries assets from 1, latest release assets from 1001.
     const latestNames = Object.keys(github.latestAssets);
     let match: RegExpMatchArray | null;
+    if (/^repos\/[^/]+\/[^/]+$/.test(apiPath)) {
+      return new Response("{}", { status: github.repoVisible ? 200 : 404 });
+    }
     if (github.releaseStatus !== 200) {
       return new Response("", { status: github.releaseStatus });
     }
@@ -411,6 +417,35 @@ suite("Swap dependencies", () => {
       github.calls.length = 0;
       await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false);
       assert.ok(github.calls.length > 0);
+    }));
+
+    test("does not remember a 404 of a private repository without a valid token", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.releaseStatus = 404;
+      github.repoVisible = false;
+      const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false);
+      assert.ok(errors[0].includes("Private repository? Set GH_TOKEN"), errors[0]);
+      github.calls.length = 0;
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false);
+      assert.ok(github.calls.length > 0);
+    }));
+
+    test("a network failure while reading an asset is not a configuration error", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.assets["use_test_keys.zip"] = makeZip([["app.elf", "v1"]]);
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+        const res = await realFetch(input);
+        if (String(input).includes("/releases/assets/")) {
+          return { ok: true, status: 200, headers: res.headers, arrayBuffer: () => Promise.reject(new TypeError("terminated")) } as unknown as Response;
+        }
+        return res;
+      }) as typeof fetch;
+      let checkFailed = 0;
+      const events = { onStart: () => {}, onDone: () => {}, onCheckFailed: () => checkFailed++ };
+      const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false, events);
+      globalThis.fetch = realFetch;
+      assert.ok(errors[0].includes("GitHub cannot be reached"), errors[0]);
+      assert.strictEqual(checkFailed, 1);
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false), []);
     }));
 
     test("returns an error that tells how to fix a missing pre-release", () => withFakeGithub(async ({ appRoot, github }) => {

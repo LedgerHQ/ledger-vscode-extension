@@ -79,6 +79,33 @@ export function getGithubToken(): string | undefined {
 // call. Other errors (missing release, asset or file) come from the configuration: they do not change soon.
 class GithubUnreachableError extends Error {}
 
+// The release does not hold what the manifest asks for: missing pre-release, use case or ELF files, or an
+// invalid device name. Only these errors are remembered for CHECK_INTERVAL_MS.
+class ConfigurationError extends Error {}
+
+// Read a response body: a network failure during the read means that GitHub cannot be reached.
+async function readBody<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  }
+  catch (error) {
+    throw new GithubUnreachableError(`GitHub cannot be reached: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+// A 404 on a release is a configuration error only if the repository is visible. Else the repository is
+// private and the token is missing or expired.
+async function releaseNotFoundError(res: Response, repoSlug: string, token: string | undefined, notFound: string, what: string): Promise<Error> {
+  const message = httpErrorMessage(res, what);
+  if (isUnreachable(res)) {
+    return new GithubUnreachableError(message);
+  }
+  if (res.status === 404 && (await github(`repos/${repoSlug}`, token)).ok) {
+    return new ConfigurationError(notFound);
+  }
+  return new Error(message);
+}
+
 function isUnreachable(res: Response): boolean {
   return res.status >= 500 || ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0");
 }
@@ -119,12 +146,11 @@ async function getRelease(repoSlug: string, token: string | undefined): Promise<
   const release = await github(`repos/${repoSlug}/releases/tags/${RELEASE_TAG}`, token);
   if (!ref.ok || !release.ok) {
     const failed = ref.ok ? release : ref;
-    const message = failed.status === 404 ? missingPreReleaseMessage(repoSlug) : httpErrorMessage(failed, `${repoSlug} release '${RELEASE_TAG}'`);
-    throw isUnreachable(failed) ? new GithubUnreachableError(message) : new Error(message);
+    throw await releaseNotFoundError(failed, repoSlug, token, missingPreReleaseMessage(repoSlug), `${repoSlug} release '${RELEASE_TAG}'`);
   }
-  const assets = (await release.json() as { assets: { name: string; id: number }[] }).assets;
+  const assets = (await readBody(() => release.json()) as { assets: { name: string; id: number }[] }).assets;
   return {
-    version: (await ref.json() as { object: { sha: string } }).object.sha,
+    version: (await readBody(() => ref.json()) as { object: { sha: string } }).object.sha,
     assets: new Map(assets.map(asset => [asset.name, asset.id])),
   };
 }
@@ -133,10 +159,9 @@ async function getRelease(repoSlug: string, token: string | undefined): Promise<
 async function getLatestRelease(repoSlug: string, token: string | undefined): Promise<ReleaseInfo> {
   const release = await github(`repos/${repoSlug}/releases/latest`, token);
   if (!release.ok) {
-    const message = httpErrorMessage(release, `${repoSlug} latest release`);
-    throw isUnreachable(release) ? new GithubUnreachableError(message) : new Error(message);
+    throw await releaseNotFoundError(release, repoSlug, token, `${repoSlug} has no release.`, `${repoSlug} latest release`);
   }
-  const data = await release.json() as Record<string, unknown>;
+  const data = await readBody(() => release.json()) as Record<string, unknown>;
   const assets = data.assets as { name: string; id: number }[];
   return { version: String(data["tag_name"]), assets: new Map(assets.map(asset => [asset.name, asset.id])) };
 }
@@ -146,7 +171,7 @@ async function downloadAsset(repoSlug: string, assetId: number, token: string | 
   if (!res.ok) {
     throw isUnreachable(res) ? new GithubUnreachableError(`HTTP ${res.status}`) : new Error(`HTTP ${res.status}`);
   }
-  return new Uint8Array(await res.arrayBuffer());
+  return new Uint8Array(await readBody(() => res.arrayBuffer()));
 }
 
 // Unzip in memory and check every entry before anything is written. Asynchronous: the extension host
@@ -244,7 +269,7 @@ export async function downloadSwapDependencies(
         if (assetId === undefined) {
           const useCase = asset.replace(/\.zip$/, "");
           const available = [...assets.keys()].map(name => name.replace(/\.zip$/, "")).sort().join(", ") || "none";
-          throw new Error(`the '${RELEASE_TAG}' pre-release of ${repoSlug} has no ${asset} (available use cases: ${available}). `
+          throw new ConfigurationError(`the '${RELEASE_TAG}' pre-release of ${repoSlug} has no ${asset} (available use cases: ${available}). `
             + `If you need ${useCase}, add it to use_cases in the publish_test_binaries.yml workflow of ${repoSlug}. `
             + "Else, set one of the available use cases in ledger_app.toml.");
         }
@@ -260,7 +285,7 @@ export async function downloadSwapDependencies(
         const prefix = `app-${version}-`;
         const elfs = [...assets].filter(([name]) => name.startsWith(prefix) && name.endsWith(".elf"));
         if (elfs.length === 0) {
-          throw new Error(`the latest release (${version}) of ${repoSlug} has no ${prefix}<device>.elf file. `
+          throw new ConfigurationError(`the latest release (${version}) of ${repoSlug} has no ${prefix}<device>.elf file. `
             + `If the repository publishes a '${RELEASE_TAG}' pre-release, set a use case that it provides in ledger_app.toml.`);
         }
         // The device comes from the asset name: it must not change the folder the file is written to.
@@ -268,7 +293,7 @@ export async function downloadSwapDependencies(
         const devices = elfs.map(([name, assetId]) => ({ name, assetId, device: name.slice(prefix.length, -".elf".length) }));
         const invalid = devices.find(({ device }) => !/^[a-z0-9_]+$/.test(device));
         if (invalid) {
-          throw new Error(`the latest release (${version}) of ${repoSlug} has an asset with an invalid device name: ${invalid.name}`);
+          throw new ConfigurationError(`the latest release (${version}) of ${repoSlug} has an asset with an invalid device name: ${invalid.name}`);
         }
         downloadLabel = `${repoName} ${version} (${elfs.length} devices)`;
         events?.onStart(downloadLabel);
@@ -294,7 +319,7 @@ export async function downloadSwapDependencies(
       if (error instanceof GithubUnreachableError) {
         events?.onCheckFailed?.();
       }
-      else {
+      else if (error instanceof ConfigurationError) {
         configErrors.set(errorKey, { time: Date.now(), message });
       }
     }

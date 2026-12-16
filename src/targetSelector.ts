@@ -234,6 +234,16 @@ export class TargetSelector {
     return sdkModels[this.selectedTarget];
   }
 
+  // Value of the make TARGET variable. Since app-builder 5.9.4, all `*_SDK` variables point to the same
+  // SDK, without a `.target` file: make needs TARGET to know the device. With "All", only tasks that do
+  // not depend on the device run (`make clean`): any compatible device is valid.
+  public getMakeTarget(): string {
+    const target = this.selectedTarget === specialAllDevice
+      ? this.targetsArray.find(t => t !== specialAllDevice)
+      : this.selectedTarget;
+    return target ? sdkModels[target] : "";
+  }
+
   public getSelectedTargetId() {
     return this.selectedTargetId;
   }

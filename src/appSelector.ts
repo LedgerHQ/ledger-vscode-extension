@@ -1163,7 +1163,7 @@ export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, 
                     buildCommand += `export BOLOS_SDK=$(echo ${targetSelector.getSelectedSDK()}) && (${depBuildCmd}) ; `;
                   }
                   else {
-                    buildCommand += `export BOLOS_SDK=$(echo ${targetSelector.getSelectedSDK()}) && make -C ${depBuildDir} -j ${depAppBuildUseCase!.name} ; `;
+                    buildCommand += `export BOLOS_SDK=$(echo ${targetSelector.getSelectedSDK()}) && make -C ${depBuildDir} -j TARGET=${targetSelector.getMakeTarget()} ${depAppBuildUseCase!.name} ; `;
                   }
                 });
               }

@@ -575,7 +575,7 @@ export class TaskProvider implements vscode.TaskProvider {
 
     const exec = `docker exec ${getDockerUserOpt()} -it ${
       this.containerName
-    } bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} -j ${buildOpt}'`;
+    } bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} -j TARGET=${this.tgtSelector.getMakeTarget()} ${buildOpt}'`;
     return exec;
   }
 
@@ -628,7 +628,7 @@ export class TaskProvider implements vscode.TaskProvider {
   }
 
   private makeCleanTargetExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} clean_target'`;
+    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getSelectedSDK()}) && make -C ${this.buildDir} clean_target TARGET=${this.tgtSelector.getMakeTarget()}'`;
     return exec;
   }
 
@@ -642,7 +642,7 @@ export class TaskProvider implements vscode.TaskProvider {
   }
 
   private makeCleanAllExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'make -C ${this.buildDir} clean'`;
+    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'make -C ${this.buildDir} clean TARGET=${this.tgtSelector.getMakeTarget()}'`;
     return exec;
   }
 
@@ -664,7 +664,7 @@ export class TaskProvider implements vscode.TaskProvider {
   private openDefaultTerminalExec(): string {
     const exec = `docker exec -it ${getDockerUserOpt()} ${
       this.containerName
-    } bash -c 'export BOLOS_SDK=${this.tgtSelector.getSelectedSDK()} && bash'`;
+    } bash -c 'export BOLOS_SDK=${this.tgtSelector.getSelectedSDK()} TARGET=${this.tgtSelector.getMakeTarget()} && bash'`;
     return exec;
   }
 

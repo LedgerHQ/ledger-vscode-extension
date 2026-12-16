@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { zipSync } from "fflate";
-import { downloadSwapDependencies, getGithubToken, parseConftestDirs, planDownloads } from "../../swapDependencies";
+import { clearConfigurationErrors, downloadSwapDependencies, getGithubToken, parseConftestDirs, planDownloads } from "../../swapDependencies";
 
 const CONFTEST = `
 configuration.OPTIONAL.BACKEND_SCOPE = "class"
@@ -445,6 +445,16 @@ suite("Swap dependencies", () => {
       globalThis.fetch = realFetch;
       assert.ok(errors[0].includes("GitHub cannot be reached"), errors[0]);
       assert.strictEqual(checkFailed, 1);
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false), []);
+    }));
+
+    test("clearConfigurationErrors makes the next download query GitHub again", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.releaseStatus = 404;
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false);
+      github.releaseStatus = 200;
+      github.assets["use_test_keys.zip"] = makeZip([["app.elf", "v1"]]);
+      assert.strictEqual((await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false)).length, 1);
+      clearConfigurationErrors();
       assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false), []);
     }));
 

@@ -21,6 +21,11 @@ export const CHECK_INTERVAL_MS = 10 * 60 * 1000;
 // again without GitHub calls during CHECK_INTERVAL_MS: without a marker, each call would query GitHub.
 const configErrors = new Map<string, { time: number; message: string }>();
 
+// Forget the configuration errors: the next download queries GitHub again.
+export function clearConfigurationErrors() {
+  configErrors.clear();
+}
+
 export interface SwapDependency {
   gitRepoUrl: string;
   useCase: string;

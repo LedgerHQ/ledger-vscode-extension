@@ -11,7 +11,7 @@ import { LedgerDevice, TargetSelector } from "./targetSelector";
 import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
-import { CHECK_INTERVAL_MS, SwapDependency, downloadSwapDependencies } from "./swapDependencies";
+import { CHECK_INTERVAL_MS, SwapDependency, clearConfigurationErrors, downloadSwapDependencies } from "./swapDependencies";
 import { TestsListResult, mergeSelection, selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
 import { coalescedByKey, serialized } from "./asyncRunners";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
@@ -1086,6 +1086,12 @@ export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Pr
 }
 
 export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, clean: boolean = false) {
+  if (clean) {
+    // A rebuild of the test dependencies checks GitHub again at once, for example after 'gh auth login'
+    // or after the pre-release is published.
+    clearConfigurationErrors();
+    lastSwapUpdateCheck.clear();
+  }
   void downloadAppSwapDependencies();
   const testDepDir = ".test_dependencies";
   let optionsExec: cp.ExecOptions = { cwd: selectedApp!.folderUri.fsPath, windowsHide: true };

@@ -161,13 +161,13 @@ async function extractZip(zip: Uint8Array, destDir: string) {
   }
 }
 
-// Called with a short description of each download, for example "app-ethereum 1.24.0 (5 devices)".
 // Remove the binaries of the previous version: the new source can hold fewer devices, and the
 // binaries of two sources must not stay side by side.
 function removeOldBinaries(destPath: string) {
   fs.rmSync(path.join(destPath, "build"), { recursive: true, force: true });
 }
 
+// Called with a short description of each download, for example "app-ethereum 1.24.0 (5 devices)".
 export interface DownloadEvents {
   onStart: (label: string) => void;
   onDone: (label: string) => void;

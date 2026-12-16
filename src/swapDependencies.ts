@@ -143,11 +143,13 @@ async function downloadAsset(repoSlug: string, assetId: number, token: string | 
   return new Uint8Array(await res.arrayBuffer());
 }
 
-// Asynchronous: the extension host stays responsive during the extraction.
-async function extractZip(zip: Uint8Array, destDir: string) {
+// Unzip in memory and check every entry before anything is written. Asynchronous: the extension host
+// stays responsive during the extraction.
+async function unzipFiles(zip: Uint8Array, destDir: string): Promise<[string, Uint8Array][]> {
   const files = await new Promise<Unzipped>((resolve, reject) => {
     unzip(zip, (error, data) => (error ? reject(error) : resolve(data)));
   });
+  const entries: [string, Uint8Array][] = [];
   for (const [name, data] of Object.entries(files)) {
     const filePath = path.resolve(destDir, name);
     if (name.endsWith("/")) {
@@ -156,6 +158,13 @@ async function extractZip(zip: Uint8Array, destDir: string) {
     if (!filePath.startsWith(path.resolve(destDir) + path.sep)) {
       throw new Error(`unsafe path in zip: ${name}`);
     }
+    entries.push([filePath, data]);
+  }
+  return entries;
+}
+
+async function writeFiles(files: [string, Uint8Array][]) {
+  for (const [filePath, data] of files) {
     await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
     await fs.promises.writeFile(filePath, data);
   }
@@ -227,11 +236,11 @@ export async function downloadSwapDependencies(
         }
         downloadLabel = `${repoName} ${asset}`;
         events?.onStart(downloadLabel);
-        const zip = await downloadAsset(repoSlug, assetId, token);
-        // Invalidate the marker first: a failed extraction must not look like a valid download.
+        const files = await unzipFiles(await downloadAsset(repoSlug, assetId, token), destPath);
+        // Invalidate the marker first: a failed write must not look like a valid download.
         fs.rmSync(commitPath, { force: true });
         removeOldBinaries(destPath);
-        await extractZip(zip, destPath);
+        await writeFiles(files);
       }
       else {
         const prefix = `app-${version}-`;
@@ -249,14 +258,14 @@ export async function downloadSwapDependencies(
         }
         downloadLabel = `${repoName} ${version} (${elfs.length} devices)`;
         events?.onStart(downloadLabel);
+        // Download all files before anything is removed: a failed download keeps the previous binaries.
+        const files: [string, Uint8Array][] = [];
+        for (const { assetId, device } of devices) {
+          files.push([path.join(destPath, "build", device, "bin", "app.elf"), await downloadAsset(repoSlug, assetId, token)]);
+        }
         fs.rmSync(commitPath, { force: true });
         removeOldBinaries(destPath);
-        for (const { assetId, device } of devices) {
-          const elfPath = path.join(destPath, "build", device, "bin", "app.elf");
-          const data = await downloadAsset(repoSlug, assetId, token);
-          await fs.promises.mkdir(path.dirname(elfPath), { recursive: true });
-          await fs.promises.writeFile(elfPath, data);
-        }
+        await writeFiles(files);
       }
       fs.writeFileSync(commitPath, downloaded);
       events?.onDone(downloadLabel);

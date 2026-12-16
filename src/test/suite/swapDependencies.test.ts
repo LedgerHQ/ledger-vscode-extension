@@ -340,14 +340,40 @@ suite("Swap dependencies", () => {
       assert.ok(!fs.existsSync(path.join(appRoot, LIBS_DIR, "app-ethereum", MARKER)));
     }));
 
-    test("removes the old marker when the extraction of an update fails", () => withFakeGithub(async ({ appRoot, github }) => {
-      github.assets["use_test_keys.zip"] = makeZip([["app.elf", "v1"]]);
+    test("an invalid zip update keeps the previous binaries and marker", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.assets["use_test_keys.zip"] = makeZip([["build/flex/bin/app.elf", "v1"]]);
       await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM);
-      github.commit = "sha2";
-      github.assets["use_test_keys.zip"] = new TextEncoder().encode("this is not a zip file");
-      const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM);
-      assert.strictEqual(errors.length, 1);
-      assert.ok(!fs.existsSync(path.join(appRoot, LIBS_DIR, "app-ethereum", MARKER)));
+      const destDir = path.join(appRoot, LIBS_DIR, "app-ethereum");
+      for (const update of [new TextEncoder().encode("this is not a zip file"), makeZip([["build/flex/bin/app.elf", "v2"], ["../evil.txt", "evil"]])]) {
+        github.commit = github.commit + "x";
+        github.assets["use_test_keys.zip"] = update;
+        await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM);
+        assert.strictEqual(fs.readFileSync(path.join(destDir, "build/flex/bin/app.elf"), "utf8"), "v1");
+        assert.strictEqual(fs.readFileSync(path.join(destDir, MARKER), "utf8"), "use_test_keys.zip@sha1");
+      }
+    }));
+
+    test("default use case: a failed download keeps the previous binaries", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.latestAssets["app-1.0.0-flex.elf"] = new TextEncoder().encode("v1");
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
+      github.latestTag = "1.1.0";
+      github.latestAssets = {};
+      github.latestAssets["app-1.1.0-flex.elf"] = new TextEncoder().encode("v2");
+      github.latestAssets["app-1.1.0-stax.elf"] = new TextEncoder().encode("v2");
+      const realFetch = globalThis.fetch;
+      let assetCalls = 0;
+      globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+        if (String(input).includes("/releases/assets/") && ++assetCalls === 2) {
+          return new Response("", { status: 404 });
+        }
+        return realFetch(input);
+      }) as typeof fetch;
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
+      globalThis.fetch = realFetch;
+      const destDir = path.join(appRoot, LIBS_DIR, "app-ethereum");
+      assert.strictEqual(fs.readFileSync(path.join(destDir, "build/flex/bin/app.elf"), "utf8"), "v1");
+      assert.ok(!fs.existsSync(path.join(destDir, "build/stax")));
+      assert.strictEqual(fs.readFileSync(path.join(destDir, MARKER), "utf8"), "release@1.0.0");
     }));
 
     test("returns an error when the asset is missing in the release", () => withFakeGithub(async ({ appRoot, github }) => {

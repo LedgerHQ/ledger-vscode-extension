@@ -221,6 +221,10 @@ export async function downloadSwapDependencies(
         fs.rmSync(commitPath, { force: true });
         for (const [name, assetId] of elfs) {
           const device = name.slice(prefix.length, -".elf".length);
+          // The device comes from the asset name: it must not change the folder the file is written to.
+          if (!/^[a-z0-9_]+$/.test(device)) {
+            throw new Error(`the latest release (${version}) of ${repoSlug} has an asset with an invalid device name: ${name}`);
+          }
           const elfPath = path.join(destPath, "build", device, "bin", "app.elf");
           const data = await downloadAsset(repoSlug, assetId, token);
           await fs.promises.mkdir(path.dirname(elfPath), { recursive: true });

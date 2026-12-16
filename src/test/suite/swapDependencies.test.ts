@@ -220,6 +220,15 @@ suite("Swap dependencies", () => {
       assert.strictEqual(fs.readFileSync(elfPath, "utf8"), "v2");
     }));
 
+    test("default use case: rejects a device name that leaves the destination folder", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.latestAssets["app-1.0.0-../../../x.elf"] = new TextEncoder().encode("bad");
+      const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
+      assert.strictEqual(errors.length, 1);
+      assert.ok(errors[0].includes("invalid device name"), errors[0]);
+      assert.ok(!fs.existsSync(path.join(appRoot, LIBS_DIR, "x.elf")));
+      assert.strictEqual(github.assetCalls(), 0);
+    }));
+
     test("default use case: returns an error when the latest release has no elf", () => withFakeGithub(async ({ appRoot }) => {
       const errors = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM_RELEASE);
       assert.strictEqual(errors.length, 1);

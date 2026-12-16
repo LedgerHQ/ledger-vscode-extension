@@ -11,6 +11,9 @@ import { LedgerDevice, TargetSelector } from "./targetSelector";
 import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
+import { CHECK_INTERVAL_MS, SwapDependency, clearConfigurationErrors, downloadSwapDependencies } from "./swapDependencies";
+import { TestsListResult, mergeSelection, selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
+import { coalescedByKey, serialized } from "./asyncRunners";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -55,8 +58,14 @@ export interface App {
   buildDirPath: string;
   language: AppLanguage;
   buildSystem: BuildSystem;
-  // If the manifest has a pytest_directory property, it is parsed here
-  functionalTestsDir?: string;
+  // If the manifest has a pytest.standalone directory property, it is parsed here
+  standaloneTestsDir?: string;
+  // If the manifest has a pytest.swap directory property, it is parsed here
+  swapTestsDir?: string;
+  // Dependencies of the swap tests (pytest.swap.dependencies in the manifest), downloaded from their latest release
+  swapDependencies?: SwapDependency[];
+  // If the app has a swap tests directory, the tests list is parsed here
+  swapTestsList?: string[];
   // If the app has a functional tests directory, the tests list is parsed here
   functionalTestsList?: string[];
   selectedTests?: string[];
@@ -204,6 +213,8 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
   let appName = "unknown";
   let appLanguage: AppLanguage = "c";
   let testsDir = undefined;
+  let swapTestsDir = undefined;
+  let swapDependencies: SwapDependency[] | undefined = undefined;
   let packageName = undefined;
   let compatibleDevices: LedgerDevice[] = ["Nano S", "Nano S Plus", "Nano X", "Stax", "Flex", "Apex p", "Apex m"];
   let testsUseCases = undefined;
@@ -230,7 +241,8 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
       case "manifest": {
         console.log("Found manifest in " + appFolderName);
         let tomlContent = toml.parse(fileContent);
-        [appLanguage, buildDirPath, compatibleDevices, testsDir, testsUseCases, buildUseCases] = parseManifest(tomlContent);
+        [appLanguage, buildDirPath, compatibleDevices, testsDir, swapTestsDir, testsUseCases, buildUseCases, swapDependencies]
+          = parseManifest(tomlContent);
         if (appLanguage === "c") {
           const hostBuildDirPath = path.resolve(appFolderUri.fsPath, buildDirPath);
           // A Makefile app takes precedence over CMake
@@ -322,7 +334,9 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
       buildDirPath: buildDirPath,
       language: appLanguage,
       buildSystem: buildSystem,
-      functionalTestsDir: testsDir,
+      standaloneTestsDir: testsDir,
+      swapTestsDir: swapTestsDir,
+      swapDependencies: swapDependencies,
       compatibleDevices: compatibleDevices,
       packageName: packageName,
       testsUseCases: testsUseCases,
@@ -400,73 +414,6 @@ export async function showAppSelectorMenu(targetSelector: TargetSelector) {
   }
   getAndBuildAppTestsDependencies(targetSelector);
   return result;
-}
-
-export async function showTestsSelectorMenu(targetSelector: TargetSelector) {
-  if (selectedApp && selectedApp.functionalTestsList) {
-    // Get previously selected items (if not undefined and length not 0) or default to full list
-    let selectedItems: string[]
-      = selectedApp.selectedTests && selectedApp.selectedTests.length > 0
-        ? selectedApp.selectedTests
-        : selectedApp.functionalTestsList || [];
-
-    console.log(`Selected tests: ${selectedItems}`);
-    const qp = vscode.window.createQuickPick();
-    // If there is only one test or less, dispose the QuickPick and return
-    if (selectedApp.functionalTestsList.length <= 1) {
-      qp.show();
-      qp.dispose();
-      return;
-    }
-    qp.canSelectMany = true;
-    const quickPickItems = selectedApp.functionalTestsList.map(test => ({
-      label: test,
-    }));
-    qp.title = "Select functional tests to run";
-    const refreshButton: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon("refresh"), tooltip: "Refresh tests list. Selection will be reset if list has changed." };
-    qp.buttons = [refreshButton];
-    qp.items = quickPickItems;
-    // Pre-select items by finding matching QuickPickItems
-    qp.selectedItems = quickPickItems.filter(item => selectedItems.includes(item.label));
-    qp.placeholder = "Please select the functional tests to run";
-    // Set up event handlers before showing the QuickPick
-    qp.onDidAccept(() => {
-      if (selectedApp) {
-        selectedApp.selectedTests = undefined;
-        if (qp.selectedItems.length !== selectedApp.functionalTestsList!.length) {
-          selectedApp.selectedTests = qp.selectedItems.map(item => item.label);
-        }
-        let savedSelection = selectedApp.selectedTests ? selectedApp.selectedTests : [];
-        updateSetting("selectedTests", savedSelection, selectedApp.folderUri);
-        console.log(`Selected tests on accept: ${selectedApp.selectedTests}`);
-        testsSelectedEmitter.fire();
-      }
-      qp.dispose();
-    });
-
-    qp.onDidTriggerButton((button) => {
-      if (button === refreshButton) {
-        getAppTestsList(targetSelector, true);
-        qp.title = "Refreshing...";
-        qp.show();
-      }
-    });
-
-    qp.onDidChangeSelection((items) => {
-      if (selectedApp) {
-        selectedApp.selectedTests = undefined;
-        if (qp.selectedItems.length !== selectedApp.functionalTestsList!.length) {
-          selectedApp.selectedTests = items.map(item => item.label);
-        }
-        let savedSelection = selectedApp.selectedTests ? selectedApp.selectedTests : [];
-        updateSetting("selectedTests", savedSelection, selectedApp.folderUri);
-        testsSelectedEmitter.fire();
-        console.log(`Selected tests changed: ${selectedApp.selectedTests}`);
-      }
-    });
-
-    qp.show();
-  }
 }
 
 export async function showTestUseCaseSelectorMenu(targetSelector: TargetSelector) {
@@ -772,58 +719,22 @@ function getAppVariants(appdir: string, appName: string, folderUri: vscode.Uri):
   return variants;
 }
 
-// Get pytest tests list
-export function getAppTestsList(targetSelector: TargetSelector, showMenu: boolean = false, webView?: Webview) {
-  let testsList: string[] = [];
-  if (
-    selectedApp
-    && selectedApp.functionalTestsDir
-    && selectedApp.containerName
-  ) {
-    // Check if the functional tests directory actually exists
-    const testsPath = path.join(selectedApp.folderUri.fsPath, selectedApp.functionalTestsDir);
-    if (!fs.existsSync(testsPath)) {
-      console.log(`Ledger: Functional tests directory '${testsPath}' does not exist`);
-      selectedApp.functionalTestsDir = undefined;
-      selectedApp.functionalTestsList = [];
-      selectedApp.selectedTests = [];
-      if (webView) {
-        webView.refresh({ testCases: null });
-      }
-      return;
-    }
+function getTestsListShellScript(targetSelector: TargetSelector, testsDir: string): string {
+  let deviceArg = targetSelector.getEffectiveDeviceArg();
+  let fallbackDeviceArg = targetSelector.getFirstCompatibleSpeculosModel();
+  const varPrefix = process.platform === "win32" ? "\`$" : "$";
+  const quotesAroundBashCommand = process.platform === "win32" ? "\"" : "";
 
-    let lastTests = getSetting("testsList", selectedApp.folderUri) as string[];
-    let lastSelectedTests = getSetting("selectedTests", selectedApp.folderUri) as string[];
-    selectedApp.functionalTestsList = [];
-    selectedApp.selectedTests = [];
-    let deviceArg = targetSelector.getEffectiveDeviceArg();
-    let fallbackDeviceArg = targetSelector.getFirstCompatibleSpeculosModel();
-    let optionsExec: cp.ExecOptions = { cwd: selectedApp!.folderUri.fsPath, windowsHide: true, timeout: 60000 };
-    // If platform is windows, set shell to powershell for cp exec.
-    if (platform === "win32") {
-      let shell: string = "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
-      optionsExec.shell = shell;
-    }
-    // Find the tests list with pytest :
-    // * Get the device option from pytest help (either --model or --device)
-    // * If the device option is found, run pytest with --collect-only and the device option
-    // * If the device option is not found, run pytest with --collect-only
-    let getTestsListCmd = "docker";
-
-    const varPrefix = process.platform === "win32" ? "\`$" : "$";
-    const quotesAroundBashCommand = process.platform === "win32" ? "\"" : "";
-
-    // Note: pip install must run from the app root (not tests dir) to correctly
-    // resolve relative paths in requirements.txt (e.g. './client[tests]').
-    // When 'All' targets is selected:
-    //   - ragger's --device option accepts 'all' natively: one run, all devices,
-    //     tests parametrized as test_foo[nanos], test_foo[nanox], etc.
-    //   - The legacy --model option does not support 'all', so we fall back to
-    //     the first compatible device in that case.
-    const getTestsListShellScript = `${quotesAroundBashCommand}source /opt/venv/bin/activate &&
-      pip install -r ${selectedApp.functionalTestsDir}/requirements.txt > /dev/null 2>&1 &&
-      cd ${selectedApp.functionalTestsDir} &&
+  // Note: pip install must run from the app root (not tests dir) to correctly
+  // resolve relative paths in requirements.txt (e.g. './client[tests]').
+  // When 'All' targets is selected:
+  //   - ragger's --device option accepts 'all' natively: one run, all devices,
+  //     tests parametrized as test_foo[nanos], test_foo[nanox], etc.
+  //   - The legacy --model option does not support 'all', so we fall back to
+  //     the first compatible device in that case.
+  return `${quotesAroundBashCommand}source /opt/venv/bin/activate &&
+      { [ ! -f ${testsDir}/requirements.txt ] || pip install -r ${testsDir}/requirements.txt > /dev/null 2>&1; } &&
+      cd ${testsDir} &&
         device_option=${varPrefix}(pytest --help |
             awk '/[C|c]ustom options/,/^$/' |
             grep -E -- '--model|--device'   |
@@ -844,71 +755,148 @@ export function getAppTestsList(targetSelector: TargetSelector, showMenu: boolea
         if [ $? -eq 5 ]; then
             exit 0
         fi${quotesAroundBashCommand}`;
+}
 
-    let getTestsListArgs = [
-      // Resolve UID and GID on the host
-      "exec", ...getDockerUserOpt().split(" "), selectedApp!.containerName, "bash", "-c",
-      getTestsListShellScript,
-    ];
+interface TestsListConfig {
+  testsDir: string;
+  settingsListKey: string;
+  clearDir: () => void;
+  setList: (list: string[]) => void;
+}
 
-    // Executing the command with a callback
-    cp.execFile(getTestsListCmd, getTestsListArgs, optionsExec, (error, stdout, stderr) => {
+// Get pytest tests list
+async function fetchTestsList(app: App, targetSelector: TargetSelector, config: TestsListConfig): Promise<TestsListResult> {
+  const testsPath = path.join(app.folderUri.fsPath, config.testsDir);
+  let testsList: string[] = [];
+  if (!fs.existsSync(testsPath)) {
+    console.log(`Ledger: directory '${testsPath}' does not exist`);
+    config.clearDir();
+    config.setList([]);
+    return { list: [], changed: false };
+  }
+
+  const lastTests = getSetting(config.settingsListKey, app.folderUri) as string[] | undefined;
+  config.setList([]);
+  let optionsExec: cp.ExecOptions = { cwd: app.folderUri.fsPath, windowsHide: true, timeout: 60000 };
+  if (platform === "win32") {
+    let shell: string = "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    optionsExec.shell = shell;
+  }
+
+  // Find the tests list with pytest :
+  // * Get the device option from pytest help (either --model or --device)
+  // * If the device option is found, run pytest with --collect-only and the device option
+  // * If the device option is not found, run pytest with --collect-only
+  const shellScript: string = getTestsListShellScript(targetSelector, config.testsDir);
+  let getTestsListArgs = [
+    // Resolve UID and GID on the host
+    "exec", ...getDockerUserOpt().split(" "), app.containerName!, "bash", "-c",
+    shellScript,
+  ];
+
+  return new Promise<TestsListResult>((resolve) => {
+    cp.execFile("docker", getTestsListArgs, optionsExec, (error, stdout) => {
       if (error) {
         pushError(`Error while getting tests list: ${error.message}`);
-        // Notify webview even on error to stop the refresh spinner
-        if (webView) {
-          webView.refresh({ testCases: null });
-        }
+        // Keep the other list: the merged refresh must still run.
+        resolve({ list: [], changed: false, failedDir: config.testsDir });
         return;
       }
-      else {
-        stdout.toString().split("\n").forEach((line: string) => {
-          if (line.includes("::")) {
-            let parts = line.split("::");
-            if (parts.length > 0) {
-              let testName = parts[parts.length - 1].split("[")[0];
-              let filePath = parts.slice(0, parts.length - 1).join("::").trim();
-              let fullId = filePath ? `${filePath}::${testName}` : testName;
-              if (testName !== undefined && testName !== "" && !testsList.includes(fullId)) {
-                testsList.push(fullId);
-              }
+
+      stdout.toString().split("\n").forEach((line: string) => {
+        if (line.includes("::")) {
+          let parts = line.split("::");
+          if (parts.length > 0) {
+            let testName = parts[parts.length - 1].split("[")[0];
+            let filePath = parts.slice(0, parts.length - 1).join("::").trim();
+            const fullId = testIdFromAppRoot(filePath ? `${filePath}::${testName}` : testName, config.testsDir);
+            if (testName !== undefined && testName !== "" && !testsList.includes(fullId)) {
+              testsList.push(fullId);
             }
           }
-        });
-        if (testsList.length > 1) {
-          selectedApp!.functionalTestsList = testsList;
-          if ((lastTests && lastTests.length > 0 && JSON.stringify(testsList) !== JSON.stringify(lastTests)) || !lastTests) {
-            updateSetting("testsList", testsList, selectedApp!.folderUri);
-          }
-          else if (lastTests && lastTests.length > 0 && JSON.stringify(testsList) === JSON.stringify(lastTests) && lastSelectedTests && lastSelectedTests.length > 0) {
-            selectedApp!.selectedTests = lastSelectedTests as string[];
-            console.log(`Selected tests from settings: ${selectedApp!.selectedTests}`);
-          }
-
-          if (webView) {
-            webView.refresh({
-              testCases: {
-                list: testsList,
-                selected: selectedApp!.selectedTests,
-              },
-            });
-          }
         }
-        else {
-          // No tests found or only one test - still notify webview
-          if (webView) {
-            webView.refresh({
-              testCases: {
-                list: testsList,
-                selected: [],
-              },
-            });
-          }
+      });
+
+      let changed = false;
+      if (testsList.length > 1) {
+        config.setList(testsList);
+        changed = JSON.stringify(testsList) !== JSON.stringify(lastTests);
+        if (changed) {
+          updateSetting(config.settingsListKey, testsList, app.folderUri);
         }
       }
+      resolve({ list: testsList, changed });
     });
-  }
+  });
 }
+
+// Returns true when the tests list must be fetched again, because another app is selected now.
+async function fetchAppTestsList(targetSelector: TargetSelector, webView?: Webview, showLoading: boolean = true): Promise<boolean> {
+  // The user can select another app during the fetch: this function uses only the app selected now.
+  const app = selectedApp;
+  let standaloneConfig: TestsListConfig | null = null;
+  let swapConfig: TestsListConfig | null = null;
+
+  if (app?.standaloneTestsDir && app.containerName) {
+    standaloneConfig = {
+      testsDir: app.standaloneTestsDir,
+      settingsListKey: "testsList",
+      clearDir: () => { app.standaloneTestsDir = undefined; },
+      setList: (list) => { app.functionalTestsList = list; },
+    };
+  }
+
+  if (app?.swapTestsDir && app.containerName) {
+    swapConfig = {
+      testsDir: app.swapTestsDir,
+      settingsListKey: "swapTestsList",
+      clearDir: () => { app.swapTestsDir = undefined; },
+      setList: (list) => { app.swapTestsList = list; },
+    };
+  }
+
+  if (showLoading && (standaloneConfig || swapConfig)) {
+    void webView?.refresh({ testsLoading: true });
+  }
+
+  // The swap tests need their binaries to be collected.
+  if (swapConfig) {
+    await downloadAppSwapDependencies(false);
+  }
+
+  const noTests: TestsListResult = { list: [], changed: false };
+  const [standalone, swap] = await Promise.all([
+    standaloneConfig ? fetchTestsList(app!, targetSelector, standaloneConfig) : Promise.resolve(noTests),
+    swapConfig ? fetchTestsList(app!, targetSelector, swapConfig) : Promise.resolve(noTests),
+  ]);
+
+  if (selectedApp !== app) {
+    // Another app is selected now: fetch its tests, the tests of this app are not shown.
+    return true;
+  }
+
+  // The webview saves the selection of both lists in the shared `selectedTests` setting.
+  const { list, selected } = mergeSelection([standalone, swap], app ? getSetting("selectedTests", app.folderUri) : undefined);
+  // The tasks read the selection from here.
+  if (app) {
+    app.selectedTests = selectedTestsAfterRefresh(selected);
+  }
+  webView?.refresh({ testCases: { list, selected, swapDir: app?.swapTestsDir } });
+  return false;
+}
+
+// Fetch the tests lists, one fetch at a time. Concurrent fetches compete in the container and the
+// last one to finish wins, even if it failed. A request received during a fetch triggers one more
+// fetch when it ends, so the final result always comes from the latest request.
+// A rerun refreshes a list that is already shown: no loading state for it.
+export const getAppTestsList = serialized(
+  (firstFetch: boolean, targetSelector: TargetSelector, webView?: Webview) => fetchAppTestsList(targetSelector, webView, firstFetch),
+  (error, _targetSelector, webView) => {
+    pushError(`Error while getting tests list: ${error instanceof Error ? error.message : error}`);
+    // The webview must leave its loading state.
+    webView?.refresh({ testCases: null });
+  },
+);
 
 // Type guard function to check if a string is a valid app language
 function isValidLanguage(value: string): AppLanguage {
@@ -954,8 +942,8 @@ function getPropertyOrThrow(obj: any, path: string): string | any {
   return value;
 }
 
-function parseTestsUsesCasesFromManifest(tomlContent: any): TestUseCase[] | undefined {
-  let dependenciesSection = getProperty(tomlContent, "tests.dependencies");
+function parseTestsUsesCasesFromManifest(tomlContent: any, section: string = "tests.dependencies"): TestUseCase[] | undefined {
+  let dependenciesSection = getProperty(tomlContent, section);
   let testUseCases: TestUseCase[] | undefined = undefined;
   if (dependenciesSection) {
     testUseCases = [];
@@ -1024,7 +1012,87 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
   return buildUseCases;
 }
 
+// An update check calls the GitHub API. It runs at most once every 10 minutes per app, so that the
+// limit of 60 requests per hour without a token is not reached.
+const lastSwapUpdateCheck = new Map<string, number>();
+// One download at a time per app folder. A download with update check is a full run.
+const swapDownload = coalescedByKey<boolean>();
+
+// Download the swap dependencies of an app. A progress notification shows only when a download starts,
+// and a message lists the downloads at the end: no notification when the binaries are up to date.
+async function downloadWithNotifications(app: App, checkForUpdates: boolean, onCheckFailed: () => void): Promise<string[]> {
+  const downloaded: string[] = [];
+  let progress: vscode.Progress<{ message?: string }> | undefined;
+  let currentLabel = "";
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let shown = false;
+  const onStart = (label: string) => {
+    currentLabel = label;
+    progress?.report({ message: label });
+    if (!shown) {
+      shown = true;
+      void vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: "Downloading the swap tests dependencies" },
+        (p) => {
+          progress = p;
+          p.report({ message: currentLabel });
+          return finished;
+        },
+      );
+    }
+  };
+  try {
+    return await downloadSwapDependencies(app.folderUri.fsPath, app.swapTestsDir!, app.swapDependencies!, checkForUpdates, {
+      onStart,
+      onDone: label => downloaded.push(label),
+      onCheckFailed,
+    });
+  }
+  finally {
+    finish();
+    if (downloaded.length > 0) {
+      void vscode.window.showInformationMessage(`Swap tests dependencies downloaded: ${downloaded.join(", ")}`);
+    }
+  }
+}
+
+// Download the swap dependencies of the selected app. Returns false if binaries are missing.
+// A call made during a download of the same app waits for that download. If that download does not
+// check for updates and the call does, the update check runs after it.
+export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Promise<boolean> {
+  const app = selectedApp;
+  if (!app?.swapTestsDir || !app.swapDependencies) {
+    return Promise.resolve(true);
+  }
+  const key = app.folderUri.fsPath;
+  return swapDownload(key, checkForUpdates, async () => {
+    const lastCheck = lastSwapUpdateCheck.get(key);
+    const check = checkForUpdates && (lastCheck === undefined || Date.now() - lastCheck > CHECK_INTERVAL_MS);
+    let checkFailed = false;
+    const errors = await downloadWithNotifications(app, check, () => {
+      checkFailed = true;
+    });
+    // A check that did not reach GitHub (offline, rate limit) is done again at the next call. A check that
+    // reached GitHub waits for the interval, also when it found a configuration error: this limits the API calls.
+    if (check && !checkFailed) {
+      lastSwapUpdateCheck.set(key, Date.now());
+    }
+    errors.forEach(error => pushError(`Swap tests dependency: ${error}`));
+    return errors.length === 0;
+  });
+}
+
 export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, clean: boolean = false) {
+  if (clean) {
+    // A rebuild of the test dependencies checks GitHub again at once, for example after 'gh auth login'
+    // or after the pre-release is published.
+    clearConfigurationErrors();
+    lastSwapUpdateCheck.clear();
+  }
+  void downloadAppSwapDependencies();
   const testDepDir = ".test_dependencies";
   let optionsExec: cp.ExecOptions = { cwd: selectedApp!.folderUri.fsPath, windowsHide: true };
   // If platform is windows, set shell to powershell for cp exec.
@@ -1039,8 +1107,8 @@ export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, 
       { cwd: selectedApp!.folderUri.fsPath, stdio: "inherit", windowsHide: true },
     );
   // If the app has a functional tests directory and test use cases defined in the manifest with dependencies, clone the dependencies and build them.
-  if (selectedApp && selectedApp.selectedTestUseCase && selectedApp.functionalTestsDir) {
-    const testDepDirPath = path.posix.join(selectedApp.functionalTestsDir, testDepDir);
+  if (selectedApp && selectedApp.selectedTestUseCase && selectedApp.standaloneTestsDir) {
+    const testDepDirPath = path.posix.join(selectedApp.standaloneTestsDir, testDepDir);
     // Clean the test dependencies folder if it exists and the clean flag is set
     if (clean) {
       try {
@@ -1139,7 +1207,7 @@ export function getAndBuildAppTestsDependencies(targetSelector: TargetSelector, 
 }
 
 // Parse manifest. Returns app language, build dir path, app name, devices, package name (for rust app), functional tests dir path (if any)
-function parseManifest(tomlContent: any): [AppLanguage, string, LedgerDevice[], string?, TestUseCase[]?, BuildUseCase[]?] {
+function parseManifest(tomlContent: any): [AppLanguage, string, LedgerDevice[], string?, string?, TestUseCase[]?, BuildUseCase[]?, SwapDependency[]?] {
   // Parse app language
   const appLanguage = isValidLanguage(getPropertyOrThrow(tomlContent, "app.sdk"));
 
@@ -1150,7 +1218,10 @@ function parseManifest(tomlContent: any): [AppLanguage, string, LedgerDevice[], 
   const compatibleDevices: LedgerDevice[] = manifestDevicesToLedgerDevices(getPropertyOrThrow(tomlContent, "app.devices"));
 
   // Check if pytest functional tests are present (new and legacy manifests)
-  let functionalTestsDir = getProperty(tomlContent, "pytest.standalone.directory") || getProperty(tomlContent, "tests.pytest_directory");
+  let standaloneTestsDir = getProperty(tomlContent, "pytest.standalone.directory") || getProperty(tomlContent, "tests.pytest_directory");
+
+  // Check if pytest swap tests are present (new manifest)
+  let swapTestsDir = getProperty(tomlContent, "pytest.swap.directory");
 
   // Parse test dependencies, if any.
   let testUseCases = parseTestsUsesCasesFromManifest(tomlContent);
@@ -1158,7 +1229,10 @@ function parseManifest(tomlContent: any): [AppLanguage, string, LedgerDevice[], 
   // Parse build use cases, if any.
   let buildUseCases = parseBuildUseCasesFromManifest(tomlContent);
 
-  return [appLanguage, buildDirPath, compatibleDevices, functionalTestsDir, testUseCases, buildUseCases];
+  // Parse swap tests dependencies, if any. They are downloaded from releases, the first use case is used.
+  let swapDependencies = parseTestsUsesCasesFromManifest(tomlContent, "pytest.swap.dependencies")?.[0]?.dependencies;
+
+  return [appLanguage, buildDirPath, compatibleDevices, standaloneTestsDir, swapTestsDir, testUseCases, buildUseCases, swapDependencies];
 }
 
 // Parse legacy rust manifest and return build dir path, app name and package name

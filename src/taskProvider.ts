@@ -8,10 +8,11 @@ import * as fg from "fast-glob";
 import { platform } from "node:process";
 import { getDockerUserOpt, getComposeServiceName } from "./containerManager";
 import { TargetSelector, specialAllDevice } from "./targetSelector";
-import { getSelectedApp, getVerboseTests, App, AppLanguage } from "./appSelector";
+import { getSelectedApp, getVerboseTests, downloadAppSwapDependencies, App, AppLanguage } from "./appSelector";
 import type { TaskSpec } from "./types";
 import { Webview } from "./webview/webviewProvider";
 import { pushError } from "./extension";
+import { splitSelectedTests, buildPytestChain } from "./pytestTargets";
 import { cmakeBuildCommand, cmakeCleanTargetCommand, cmakeCleanAllCommand } from "./cmake";
 import { debug } from "vscode";
 
@@ -25,6 +26,9 @@ const udevRulesUrl = "https://raw.githubusercontent.com/LedgerHQ/udev-rules/mast
 let udevRulesDone: boolean = false;
 
 type CustomTaskFunction = () => void;
+
+// Tasks that run the functional tests. extension.ts uses this list too, so that the two cannot differ.
+export const TESTS_TASK_NAMES = ["Run Tests", "Tests with Display", "Tests on Device", "Generate Snapshots"];
 
 export interface ChecksList {
   selected: string;
@@ -110,7 +114,8 @@ export class TaskProvider implements vscode.TaskProvider {
   private appFolderUri?: vscode.Uri;
   private appName: string;
   private appLanguage: AppLanguage;
-  private functionalTestsDir?: string;
+  private standaloneTestsDir?: string;
+  private swapTestsDir?: string;
   private packageName?: string;
   private tasks: MyTask[] = [];
   private currentApp?: App;
@@ -335,7 +340,8 @@ export class TaskProvider implements vscode.TaskProvider {
     this.containerName = "";
     this.workspacePath = "";
     this.buildDir = "";
-    this.functionalTestsDir = undefined;
+    this.standaloneTestsDir = undefined;
+    this.swapTestsDir = undefined;
     this.selectedTests = undefined;
     this.packageName = undefined;
     const conf = vscode.workspace.getConfiguration("ledgerDevTools");
@@ -353,9 +359,13 @@ export class TaskProvider implements vscode.TaskProvider {
       else {
         this.additionalReqs = undefined;
       }
-      this.functionalTestsDir = this.currentApp.functionalTestsDir;
+      this.standaloneTestsDir = this.currentApp.standaloneTestsDir;
+      this.swapTestsDir = this.currentApp.swapTestsDir;
 
-      if (this.functionalTestsDir && this.currentApp.functionalTestsList && this.currentApp.functionalTestsList.length > 0) {
+      if (
+        (this.standaloneTestsDir && this.currentApp.functionalTestsList && this.currentApp.functionalTestsList.length > 0)
+        || (this.swapTestsDir && this.currentApp.swapTestsList && this.currentApp.swapTestsList.length > 0)
+      ) {
         this.selectedTests
           = this.currentApp.selectedTests && this.currentApp.selectedTests.length > 0 ? this.currentApp.selectedTests : undefined;
         console.log(`Task provider selected tests after reset: ${this.selectedTests}`);
@@ -462,6 +472,14 @@ export class TaskProvider implements vscode.TaskProvider {
     await this.tasksReadyPromise;
     const task = this.getTaskByName(taskName);
     if (task) {
+      // Only downloads the swap dependencies that are not there yet. The download errors are already
+      // shown: without the binaries the swap tests would fail with an unclear message, so they do not start.
+      // Standalone tests do not need these binaries.
+      const swapTarget = splitSelectedTests(this.selectedTests, this.standaloneTestsDir, this.swapTestsDir).swap;
+      if (TESTS_TASK_NAMES.includes(taskName) && swapTarget && !(await downloadAppSwapDependencies(false))) {
+        vscode.window.showErrorMessage(`${taskName} not started: the swap tests dependencies are missing.`);
+        return;
+      }
       if (task.customFunction) {
         task.customFunction();
       }
@@ -864,62 +882,38 @@ export class TaskProvider implements vscode.TaskProvider {
     return exec;
   }
 
-  private getSelectedTests(): [string, string] {
+  private getSelectedTests(): [string, string, string] {
     let execQuotes = `"`;
     if (platform === "win32") {
       execQuotes = `\\\"`;
     }
-    let testTarget: string;
-    if (this.selectedTests && this.functionalTestsDir) {
-      const normDir = this.functionalTestsDir.replace(/^\.\//, "").replace(/\/$/, "");
-      const dirComponents = normDir.split("/");
-      testTarget = this.selectedTests.map((t) => {
-        const colonIdx = t.indexOf("::");
-        const filePart = colonIdx >= 0 ? t.substring(0, colonIdx) : t;
-        if (filePart.startsWith(normDir + "/")) {
-          return t;
-        }
-        for (let i = 1; i < dirComponents.length; i++) {
-          const suffix = dirComponents.slice(i).join("/");
-          if (filePart.startsWith(suffix + "/")) {
-            return `${dirComponents.slice(0, i).join("/")}/${t}`;
-          }
-        }
-        return `${normDir}/${t}`;
-      }).join(" ");
-    }
-    else {
-      testTarget = this.functionalTestsDir ?? "";
-    }
-    return [testTarget, execQuotes];
+
+    const { standalone, swap } = splitSelectedTests(this.selectedTests, this.standaloneTestsDir, this.swapTestsDir);
+    return [standalone, swap, execQuotes];
+  }
+
+  private buildPytestCmd(pytestArgs: string = ""): string {
+    const [standaloneTarget, swapTarget, execQuotes] = this.getSelectedTests();
+    const verboseOpt = getVerboseTests() ? "-s " : "";
+    const baseArgs = `--tb=short -v ${verboseOpt}${pytestArgs} --device ${this.tgtSelector.getSelectedSpeculosModel()}`;
+    const inner = `source /opt/venv/bin/activate && ${buildPytestChain({ standalone: standaloneTarget, swap: swapTarget }, baseArgs)}`;
+    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}${inner}${execQuotes}`;
   }
 
   private functionalTestsExec(): string {
-    let [testTarget, execQuotes] = this.getSelectedTests();
-    const verboseOpt = getVerboseTests() ? "-s " : "";
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}source /opt/venv/bin/activate &&pytest ${testTarget} --tb=short -v ${verboseOpt}--device ${this.tgtSelector.getSelectedSpeculosModel()}${execQuotes}`;
-    return exec;
+    return this.buildPytestCmd();
   }
 
   private functionalTestsDisplayExec(): string {
-    let [testTarget, execQuotes] = this.getSelectedTests();
-    const verboseOpt = getVerboseTests() ? "-s " : "";
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}source /opt/venv/bin/activate && pytest ${testTarget} --tb=short -v ${verboseOpt}--device ${this.tgtSelector.getSelectedSpeculosModel()} --display${execQuotes}`;
-    return exec;
+    return this.buildPytestCmd(`--display`);
   }
 
   private functionalTestsGoldenRunExec(): string {
-    let [testTarget, execQuotes] = this.getSelectedTests();
-    const verboseOpt = getVerboseTests() ? "-s " : "";
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}source /opt/venv/bin/activate && pytest ${testTarget} --tb=short -v ${verboseOpt}--device ${this.tgtSelector.getSelectedSpeculosModel()} --golden_run${execQuotes}`;
-    return exec;
+    return this.buildPytestCmd(`--golden_run`);
   }
 
   private functionalTestsDisplayOnDeviceExec(): string {
-    let [testTarget, execQuotes] = this.getSelectedTests();
-    const verboseOpt = getVerboseTests() ? "-s " : "";
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}source /opt/venv/bin/activate && pytest ${testTarget} --tb=short -v ${verboseOpt}--device ${this.tgtSelector.getSelectedSpeculosModel()} --display --backend ledgerwallet${execQuotes}`;
-    return exec;
+    return this.buildPytestCmd(`--display --backend ledgerwallet`);
   }
 
   private runGuidelineEnforcer(): string {
@@ -944,13 +938,19 @@ export class TaskProvider implements vscode.TaskProvider {
 
   private functionalTestsRequirementsExec(): string {
     // Use additionalReqsPerApp configuration to install additional dependencies for current app.
-    let addReqsExec = "";
+    const steps = ["source /opt/venv/bin/activate"];
     if (this.additionalReqs) {
-      addReqsExec = `${this.additionalReqs} &&`;
-      console.log(`Ledger: Installing additional dependencies : ${addReqsExec}`);
+      steps.push(this.additionalReqs);
+      console.log(`Ledger: Installing additional dependencies : ${this.additionalReqs}`);
     }
-    const reqFilePath = this.functionalTestsDir + "/requirements.txt";
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'source /opt/venv/bin/activate && ${addReqsExec} [ -f ${reqFilePath} ] && pip install -r ${reqFilePath}'`;
+    // One independent step per tests directory: a directory without requirements.txt is skipped.
+    for (const testsDir of [this.standaloneTestsDir, this.swapTestsDir]) {
+      if (testsDir) {
+        const reqFilePath = testsDir + "/requirements.txt";
+        steps.push(`{ [ ! -f ${reqFilePath} ] || pip install -r ${reqFilePath}; }`);
+      }
+    }
+    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${steps.join(" && ")}'`;
     return exec;
   }
 
@@ -1050,7 +1050,8 @@ export class TaskProvider implements vscode.TaskProvider {
 
         // Check functional tests availability
         if (
-          this.currentApp!.functionalTestsDir === undefined
+          !this.currentApp!.standaloneTestsDir
+          && !this.currentApp!.swapTestsDir
           && item.group === "Functional Tests"
           && !item.name.includes("emulator")
         ) {

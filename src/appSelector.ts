@@ -11,7 +11,7 @@ import { LedgerDevice, TargetSelector } from "./targetSelector";
 import { pushError, updateSetting, getSetting } from "./extension";
 import { Webview } from "./webview/webviewProvider";
 import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake";
-import { SwapDependency, downloadSwapDependencies } from "./swapDependencies";
+import { CHECK_INTERVAL_MS, SwapDependency, downloadSwapDependencies } from "./swapDependencies";
 import { TestsListResult, mergeSelection, selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
 import { coalescedByKey, serialized } from "./asyncRunners";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
@@ -1014,7 +1014,6 @@ function parseBuildUseCasesFromManifest(tomlContent: any): BuildUseCase[] | unde
 
 // An update check calls the GitHub API. It runs at most once every 10 minutes per app, so that the
 // limit of 60 requests per hour without a token is not reached.
-const SWAP_UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const lastSwapUpdateCheck = new Map<string, number>();
 // One download at a time per app folder. A download with update check is a full run.
 const swapDownload = coalescedByKey<boolean>();
@@ -1071,7 +1070,7 @@ export function downloadAppSwapDependencies(checkForUpdates: boolean = true): Pr
   const key = app.folderUri.fsPath;
   return swapDownload(key, checkForUpdates, async () => {
     const lastCheck = lastSwapUpdateCheck.get(key);
-    const check = checkForUpdates && (lastCheck === undefined || Date.now() - lastCheck > SWAP_UPDATE_CHECK_INTERVAL_MS);
+    const check = checkForUpdates && (lastCheck === undefined || Date.now() - lastCheck > CHECK_INTERVAL_MS);
     let checkFailed = false;
     const errors = await downloadWithNotifications(app, check, () => {
       checkFailed = true;

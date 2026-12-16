@@ -388,12 +388,29 @@ suite("Swap dependencies", () => {
     test("reports a failed check for a server error, not for a missing pre-release", () => withFakeGithub(async ({ appRoot, github }) => {
       let checkFailed = 0;
       const events = { onStart: () => {}, onDone: () => {}, onCheckFailed: () => checkFailed++ };
-      github.releaseStatus = 404;
-      assert.strictEqual((await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, true, events)).length, 1);
-      assert.strictEqual(checkFailed, 0);
       github.releaseStatus = 503;
       assert.strictEqual((await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, true, events)).length, 1);
       assert.strictEqual(checkFailed, 1);
+      github.releaseStatus = 404;
+      assert.strictEqual((await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, true, events)).length, 1);
+      assert.strictEqual(checkFailed, 1);
+    }));
+
+    test("shows a configuration error again without GitHub calls", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.releaseStatus = 404;
+      const first = await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false);
+      github.calls.length = 0;
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false), first);
+      assert.deepStrictEqual(await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, true), first);
+      assert.deepStrictEqual(github.calls, []);
+    }));
+
+    test("queries GitHub again after a failure where GitHub did not answer", () => withFakeGithub(async ({ appRoot, github }) => {
+      github.releaseStatus = 503;
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false);
+      github.calls.length = 0;
+      await downloadSwapDependencies(appRoot, SWAP_TESTS_DIR, ETHEREUM, false);
+      assert.ok(github.calls.length > 0);
     }));
 
     test("returns an error that tells how to fix a missing pre-release", () => withFakeGithub(async ({ appRoot, github }) => {

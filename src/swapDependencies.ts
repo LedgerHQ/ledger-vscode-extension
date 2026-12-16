@@ -14,6 +14,12 @@ import { unzip, Unzipped } from "fflate";
 const MAIN_APP_REPO = /^app-exchange(-dev)?$/;
 const RELEASE_TAG = "test-binaries";
 const DEFAULT_USE_CASE = "default";
+// Minimum time between two GitHub checks of the same dependency.
+export const CHECK_INTERVAL_MS = 10 * 60 * 1000;
+
+// Configuration errors (missing pre-release, use case or ELF files) of each dependency. They are shown
+// again without GitHub calls during CHECK_INTERVAL_MS: without a marker, each call would query GitHub.
+const configErrors = new Map<string, { time: number; message: string }>();
 
 export interface SwapDependency {
   gitRepoUrl: string;
@@ -213,6 +219,14 @@ export async function downloadSwapDependencies(
     if (!checkForUpdates && fs.existsSync(commitPath)) {
       continue;
     }
+    const errorKey = `${destPath}@${asset ?? "latest"}`;
+    const configError = configErrors.get(errorKey);
+    if (configError && Date.now() - configError.time < CHECK_INTERVAL_MS) {
+      if (!fs.existsSync(commitPath)) {
+        errors.push(configError.message);
+      }
+      continue;
+    }
     const releaseKey = `${repoSlug}@${asset ? RELEASE_TAG : "latest"}`;
     if (!releases.has(releaseKey)) {
       releases.set(releaseKey, asset ? getRelease(repoSlug, token) : getLatestRelease(repoSlug, token));
@@ -268,15 +282,20 @@ export async function downloadSwapDependencies(
         await writeFiles(files);
       }
       fs.writeFileSync(commitPath, downloaded);
+      configErrors.delete(errorKey);
       events?.onDone(downloadLabel);
     }
     catch (error) {
+      const message = `Download of ${label} failed: ${error instanceof Error ? error.message : error}`;
       // Keep binaries downloaded earlier when GitHub cannot be reached.
       if (!fs.existsSync(commitPath)) {
-        errors.push(`Download of ${label} failed: ${error instanceof Error ? error.message : error}`);
+        errors.push(message);
       }
       if (error instanceof GithubUnreachableError) {
         events?.onCheckFailed?.();
+      }
+      else {
+        configErrors.set(errorKey, { time: Date.now(), message });
       }
     }
   }

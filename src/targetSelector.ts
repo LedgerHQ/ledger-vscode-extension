@@ -238,10 +238,20 @@ export class TargetSelector {
   // SDK, without a `.target` file: make needs TARGET to know the device. With "All", only tasks that do
   // not depend on the device run (`make clean`): any compatible device is valid.
   public getMakeTarget(): string {
-    const target = this.selectedTarget === specialAllDevice
+    const target = this.getMakeDevice();
+    return target ? sdkModels[target] : "";
+  }
+
+  // SDK of the getMakeTarget() device: Nano S has its own SDK, the other devices share one
+  public getMakeSDK(): string {
+    const target = this.getMakeDevice();
+    return target ? targetSDKs[target] : "";
+  }
+
+  private getMakeDevice(): string | undefined {
+    return this.selectedTarget === specialAllDevice
       ? this.targetsArray.find(t => t !== specialAllDevice)
       : this.selectedTarget;
-    return target ? sdkModels[target] : "";
   }
 
   public getSelectedTargetId() {

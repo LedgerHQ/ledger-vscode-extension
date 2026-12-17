@@ -642,7 +642,7 @@ export class TaskProvider implements vscode.TaskProvider {
   }
 
   private makeCleanAllExec(): string {
-    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'make -C ${this.buildDir} clean TARGET=${this.tgtSelector.getMakeTarget()}'`;
+    const exec = `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getMakeSDK()}) && make -C ${this.buildDir} clean TARGET=${this.tgtSelector.getMakeTarget()}'`;
     return exec;
   }
 

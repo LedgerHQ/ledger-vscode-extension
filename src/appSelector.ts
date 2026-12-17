@@ -285,6 +285,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
       case "makefile": {
         appName = getAppName(folderUri.fsPath);
         testsDir = findFunctionalTestsWithoutManifest(appFolderUri);
+        unitTests = detectUnitTests(appFolderUri.fsPath, "./");
         showManifestWarning(appFolderName, false);
         break;
       }

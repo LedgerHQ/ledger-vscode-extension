@@ -32,11 +32,8 @@ suite("Unit Tests Test Suite", () => {
     const ledgerUT = makeApp([["tests/unit/CMakeLists.txt", "include(${SDK_DIR}/cmake/LedgerUT.cmake)"]]);
     assert.strictEqual(detectUnitTests(ledgerUT, "./", "./tests/unit")?.mode, "ledgerUT");
 
-    const legacy = makeApp([["unit-tests/CMakeLists.txt", "project(tests)"], ["unit-tests/gen_coverage.sh", ""]]);
+    const legacy = makeApp([["unit-tests/CMakeLists.txt", "project(tests)"]]);
     assert.strictEqual(detectUnitTests(legacy, "./", "unit-tests")?.coverageReport, "coverage/index.html");
-
-    const noCoverage = makeApp([["unit-tests/CMakeLists.txt", "project(tests)"]]);
-    assert.strictEqual(detectUnitTests(noCoverage, "./", "unit-tests")?.coverageReport, undefined);
 
     const moduleInclude = makeApp([["unit-tests/CMakeLists.txt", "# LedgerUT setup\ninclude(LedgerUT)"]]);
     assert.strictEqual(detectUnitTests(moduleInclude, "./")?.mode, "ledgerUT");
@@ -66,8 +63,14 @@ suite("Unit Tests Test Suite", () => {
     );
     assert.match(unitTestsRunCommand(ledgerUT), /&& ctest --test-dir build --output-on-failure$/);
 
-    const legacy = { mode: "legacy" as const, dir: "unit-tests", buildDir: "build" };
-    assert.strictEqual(unitTestsCoverageCommand(legacy), undefined);
-    assert.strictEqual(unitTestsCleanCommand(legacy), "cd unit-tests && rm -rf build coverage coverage.info");
+    const legacy = { mode: "legacy" as const, dir: "./tests/unit/", buildDir: "build" };
+    const coverage = unitTestsCoverageCommand(legacy);
+    assert.match(coverage, /^lcov --directory \. -b "\$\(realpath build\)" .* --capture --initial -o coverage\.base && /);
+    assert.match(coverage, / --remove coverage\.info "\*\/tests\/unit\/\*" "\/usr\/\*" "\/opt\/\*" -o coverage\.info && /);
+    assert.match(coverage, / && genhtml .* coverage\.info -o coverage$/);
+    assert.strictEqual(
+      unitTestsCleanCommand(legacy),
+      "cd ./tests/unit/ && rm -rf build coverage coverage.info coverage.base coverage.capture",
+    );
   });
 });

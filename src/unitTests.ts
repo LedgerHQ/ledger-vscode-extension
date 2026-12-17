@@ -8,7 +8,7 @@ import * as path from "path";
 /**
  * - presets: CMake app, unit tests built from the app with the SDK `unit-tests` preset
  * - ledgerUT: standalone CMake project in the unit tests directory, using the SDK LedgerUT framework
- * - legacy: standalone CMake project in the unit tests directory, with its own gen_coverage.sh
+ * - legacy: standalone CMake project in the unit tests directory, without the LedgerUT framework
  */
 export type UnitTestsMode = "presets" | "ledgerUT" | "legacy";
 
@@ -26,7 +26,9 @@ export interface UnitTests {
 const LEDGER_UT_INCLUDE = /include\s*\([^)]*\bLedgerUT(\.cmake)?\s*\)/;
 // Unit tests directory looked for when the manifest does not declare one
 const DEFAULT_UNIT_DIRECTORY = "unit-tests";
-const LEGACY_COVERAGE_SCRIPT = "gen_coverage.sh";
+// lcov error filters of the CI coverage script (ledger-app-workflows scripts/generate_coverage.sh)
+const LCOV_CAPTURE = "--branch-coverage --rc geninfo_unexecuted_blocks=1 --ignore-errors negative,negative,gcov,gcov,inconsistent,inconsistent";
+const LCOV_INCONSISTENT = "--branch-coverage --ignore-errors inconsistent,inconsistent";
 
 /**
  * Detect the unit tests of a C app.
@@ -53,8 +55,7 @@ export function detectUnitTests(appDir: string, buildDirPath: string, unitDirect
   if (LEDGER_UT_INCLUDE.test(fs.readFileSync(cmakeLists, "utf-8"))) {
     return { mode: "ledgerUT", dir: unitDirectory, buildDir: "build", coverageReport: "build/coverage/index.html" };
   }
-  const hasCoverage = fs.existsSync(path.join(appDir, unitDirectory, LEGACY_COVERAGE_SCRIPT));
-  return { mode: "legacy", dir: unitDirectory, buildDir: "build", coverageReport: hasCoverage ? "coverage/index.html" : undefined };
+  return { mode: "legacy", dir: unitDirectory, buildDir: "build", coverageReport: "coverage/index.html" };
 }
 
 // Shell command configuring and building the unit tests
@@ -81,19 +82,32 @@ export function unitTestsRunCommand(ut: UnitTests): string {
 }
 
 // Shell command generating the coverage report, to run after unitTestsRunCommand
-export function unitTestsCoverageCommand(ut: UnitTests): string | undefined {
+export function unitTestsCoverageCommand(ut: UnitTests): string {
   switch (ut.mode) {
     case "presets":
       return "cmake --build --preset unit-tests --target generate_coverage";
     case "ledgerUT":
       return `cmake --build ${ut.buildDir} --target generate_coverage`;
     default:
-      return ut.coverageReport ? `./${LEGACY_COVERAGE_SCRIPT}` : undefined;
+      return legacyCoverageCommand(ut);
   }
+}
+
+// Same lcov and genhtml steps as the CI coverage script, without its Cobertura report
+function legacyCoverageCommand(ut: UnitTests): string {
+  const lcov = `lcov --directory . -b "$(realpath ${ut.buildDir})"`;
+  const testDir = path.posix.normalize(ut.dir).replace(/^\.\/?|\/$/g, "");
+  return [
+    `${lcov} ${LCOV_CAPTURE} --capture --initial -o coverage.base`,
+    `${lcov} ${LCOV_CAPTURE} --capture -o coverage.capture`,
+    `${lcov} ${LCOV_INCONSISTENT} --add-tracefile coverage.base --add-tracefile coverage.capture -o coverage.info`,
+    `${lcov} ${LCOV_INCONSISTENT},unused,unused --remove coverage.info "*/${testDir}/*" "/usr/*" "/opt/*" -o coverage.info`,
+    `genhtml ${LCOV_INCONSISTENT} coverage.info -o coverage`,
+  ].join(" && ");
 }
 
 // Shell command removing the unit tests build and coverage files
 export function unitTestsCleanCommand(ut: UnitTests): string {
-  const legacyCoverage = ut.mode === "legacy" ? " coverage coverage.info" : "";
+  const legacyCoverage = ut.mode === "legacy" ? " coverage coverage.info coverage.base coverage.capture" : "";
   return `cd ${ut.dir} && rm -rf ${ut.buildDir}${legacyCoverage}`;
 }

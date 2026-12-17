@@ -662,9 +662,11 @@ export class TaskProvider implements vscode.TaskProvider {
   }
 
   private openDefaultTerminalExec(): string {
+    // With "All", BOLOS_SDK and getMakeTarget() can name different devices: do not export TARGET
+    const target = this.tgtSelector.getSelectedTarget() === specialAllDevice ? "" : ` TARGET=${this.tgtSelector.getMakeTarget()}`;
     const exec = `docker exec -it ${getDockerUserOpt()} ${
       this.containerName
-    } bash -c 'export BOLOS_SDK=${this.tgtSelector.getSelectedSDK()} TARGET=${this.tgtSelector.getMakeTarget()} && bash'`;
+    } bash -c 'export BOLOS_SDK=${this.tgtSelector.getSelectedSDK()}${target} && bash'`;
     return exec;
   }
 

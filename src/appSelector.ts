@@ -14,6 +14,7 @@ import { detectCMakeApp, cmakeBuildCommand, cmakeListInfoCommand } from "./cmake
 import { CHECK_INTERVAL_MS, SwapDependency, clearConfigurationErrors, downloadSwapDependencies } from "./swapDependencies";
 import { TestsListResult, mergeSelection, selectedTestsAfterRefresh, testIdFromAppRoot } from "./pytestTargets";
 import { coalescedByKey, serialized } from "./asyncRunners";
+import { UnitTests, detectUnitTests } from "./unitTests";
 const APP_DETECTION_FILES: string[] = ["Makefile", "ledger_app.toml"];
 const C_APP_DETECTION_STRING: string = "include $(BOLOS_SDK)/Makefile.defines";
 const C_APP_NAME_MAKEFILE_VAR: string = "APPNAME";
@@ -66,6 +67,8 @@ export interface App {
   swapDependencies?: SwapDependency[];
   // If the app has a swap tests directory, the tests list is parsed here
   swapTestsList?: string[];
+  // Unit tests of a C app, if any
+  unitTests?: UnitTests;
   // If the app has a functional tests directory, the tests list is parsed here
   functionalTestsList?: string[];
   selectedTests?: string[];
@@ -224,6 +227,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
   let buildSystem: BuildSystem = "make";
   let cmakeVariantParam = "";
   let cmakeVariants: string[] = [];
+  let unitTests: UnitTests | undefined = undefined;
   let found = true;
 
   try {
@@ -258,6 +262,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
           else {
             appName = getAppName(folderUri.fsPath);
           }
+          unitTests = detectUnitTests(appFolderUri.fsPath, buildDirPath, getProperty(tomlContent, "tests.unit_directory"));
           vscode.commands.executeCommand("setContext", "ledgerDevTools.showSelectBuildMode", true);
         }
         else {
@@ -280,6 +285,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
       case "makefile": {
         appName = getAppName(folderUri.fsPath);
         testsDir = findFunctionalTestsWithoutManifest(appFolderUri);
+        unitTests = detectUnitTests(appFolderUri.fsPath, "./");
         showManifestWarning(appFolderName, false);
         break;
       }
@@ -337,6 +343,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
       standaloneTestsDir: testsDir,
       swapTestsDir: swapTestsDir,
       swapDependencies: swapDependencies,
+      unitTests: unitTests,
       compatibleDevices: compatibleDevices,
       packageName: packageName,
       testsUseCases: testsUseCases,

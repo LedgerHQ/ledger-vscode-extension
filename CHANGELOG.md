@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Run swap tests: the extension downloads the swap dependencies (Exchange test build from the `test-binaries` release, Ethereum from its latest release), shows swap tests as a group, and runs them in a pytest session separate from the standalone tests.
 * Add a Parallel run toggle to the test options: Run Tests and Generate Snapshots run the standalone tests with pytest-xdist.
+* Add a Unit Tests action group for C apps: build, run, HTML coverage report and clean.
 
 ### Changed
 
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 * Fix the build, clean and test dependencies tasks of Makefile apps with app-builder 5.9.4 and later: the extension now passes `TARGET` to `make`, because these images have no `.target` file in the SDK.
+* Functional tests actions are unavailable for an app without functional tests.
 
 ## [2.7.0]
 

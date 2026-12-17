@@ -607,6 +607,8 @@ function manifestDevicesToLedgerDevices(manifestDevices: string): LedgerDevice[]
           return "Apex p";
         case "apex_m":
           return "Apex m";
+        case "apollo":
+          return "Apollo";
         default:
           throw new Error("Invalid device in manifest : " + device);
       }

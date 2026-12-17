@@ -56,6 +56,16 @@ const targetIds: Record<string, string> = {
   [targetsArray[7]]: "0x54000004", // ST54M
 };
 
+// Name displayed for a device, with its commercial name when it differs
+const deviceLabels: Record<string, string> = {
+  [targetsArray[5]]: "Apex p (Nano Gen 5)",
+  [targetsArray[7]]: "Apollo (Atom)",
+};
+
+export function getDeviceLabel(device: string): string {
+  return deviceLabels[device] ?? device;
+}
+
 export class TargetSelector {
   private selectedTarget: string = "";
   private selectedSDK: string = "";
@@ -188,12 +198,14 @@ export class TargetSelector {
   }
 
   public async showTargetSelectorMenu() {
-    const result = await vscode.window.showQuickPick(this.targetsArray, {
+    const items = this.targetsArray.map(device => ({ label: getDeviceLabel(device), device }));
+    const picked = await vscode.window.showQuickPick(items, {
       placeHolder: "Please select a target",
     });
+    const result = picked?.device;
     if (result) {
-      this.setSelectedTarget(result.toString());
-      this.targetSelectedEmitter.fire(result.toString());
+      this.setSelectedTarget(result);
+      this.targetSelectedEmitter.fire(result);
     }
     return result;
   }

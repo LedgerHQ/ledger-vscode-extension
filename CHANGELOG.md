@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Add a Parallel run toggle to the test options: Run Tests and Generate Snapshots run the standalone tests with pytest-xdist.
 * Add a Unit Tests action group for C apps: build, run, HTML coverage report and clean.
 * Add the Apollo device.
+* Show the commercial name of Apex p and Apollo in the device selectors and the status bar.
 
 ### Changed
 

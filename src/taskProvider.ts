@@ -970,9 +970,9 @@ export class TaskProvider implements vscode.TaskProvider {
     return this.buildPytestCmd(`--display --backend ledgerwallet`);
   }
 
-  // Run a shell command on the unit tests, in the container, with an SDK set
+  // Run a shell command on the unit tests, in the container, with the image default BOLOS_SDK
   private unitTestsDockerExec(command: string): string {
-    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c 'export BOLOS_SDK=$(echo ${this.tgtSelector.getAnySDK()}) && ${command}'`;
+    return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c '${command}'`;
   }
 
   private unitTestsBuildExec(): string {

@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Test IDs now start with the tests directory: the saved tests selection is reset once after the update.
 * The tests list shows a loading state while it is fetched. It stays empty, not stuck in loading, when the fetch fails.
 
+### Fixed
+
+* Fix the build, clean and test dependencies tasks of Makefile apps with app-builder 5.9.4 and later: the extension now passes `TARGET` to `make`, because these images have no `.target` file in the SDK.
+
 ## [2.7.0]
 
 ### Added

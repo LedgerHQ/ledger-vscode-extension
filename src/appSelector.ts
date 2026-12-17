@@ -219,7 +219,7 @@ export function findAppInFolder(folderUri: vscode.Uri): App | undefined {
   let swapTestsDir = undefined;
   let swapDependencies: SwapDependency[] | undefined = undefined;
   let packageName = undefined;
-  let compatibleDevices: LedgerDevice[] = ["Nano S", "Nano S Plus", "Nano X", "Stax", "Flex", "Apex p", "Apex m"];
+  let compatibleDevices: LedgerDevice[] = ["Nano S", "Nano S Plus", "Nano X", "Stax", "Flex", "Apex p", "Apex m", "Apollo"];
   let testsUseCases = undefined;
   let buildUseCases = undefined;
   let variants = undefined;

@@ -38,6 +38,12 @@ suite("Unit Tests Test Suite", () => {
     const moduleInclude = makeApp([["unit-tests/CMakeLists.txt", "# LedgerUT setup\ninclude(LedgerUT)"]]);
     assert.strictEqual(detectUnitTests(moduleInclude, "./")?.mode, "ledgerUT");
 
+    const quotedInclude = makeApp([["unit-tests/CMakeLists.txt", "include(\"$ENV{BOLOS_SDK}/cmake/LedgerUT.cmake\")"]]);
+    assert.strictEqual(detectUnitTests(quotedInclude, "./")?.mode, "ledgerUT");
+
+    const upperCaseInclude = makeApp([["unit-tests/CMakeLists.txt", "INCLUDE(LedgerUT)"]]);
+    assert.strictEqual(detectUnitTests(upperCaseInclude, "./")?.mode, "ledgerUT");
+
     assert.strictEqual(detectUnitTests(makeApp([["tests/conftest.py", ""]]), "./", "./tests/"), undefined);
     assert.strictEqual(detectUnitTests(legacy, "./")?.dir, "unit-tests");
     assert.strictEqual(detectUnitTests(makeApp([["tests/conftest.py", ""]]), "./"), undefined);

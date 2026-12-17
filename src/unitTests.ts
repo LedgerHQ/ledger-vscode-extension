@@ -22,8 +22,8 @@ export interface UnitTests {
   coverageReport?: string;
 }
 
-// include(LedgerUT) or include(<path>/LedgerUT.cmake)
-const LEDGER_UT_INCLUDE = /include\s*\([^)]*\bLedgerUT(\.cmake)?\s*\)/;
+// include(LedgerUT) or include(<path>/LedgerUT.cmake), path quoted or not, command in any case
+const LEDGER_UT_INCLUDE = /include\s*\([^)]*\bLedgerUT(\.cmake)?["']?\s*\)/i;
 // Unit tests directory looked for when the manifest does not declare one
 const DEFAULT_UNIT_DIRECTORY = "unit-tests";
 // lcov error filters of the CI coverage script (ledger-app-workflows scripts/generate_coverage.sh)

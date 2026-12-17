@@ -50,7 +50,7 @@ suite("Unit Tests Test Suite", () => {
     const presets = { mode: "presets" as const, dir: "./", buildDir: "build/unit-tests", coverageReport: "x" };
     assert.strictEqual(
       unitTestsBuildCommand(presets),
-      "cd ./ && ([ -f build/unit-tests/CMakeCache.txt ] || cmake --preset unit-tests) && cmake --build --preset unit-tests",
+      "cd ./ && cmake --preset unit-tests && cmake --build --preset unit-tests",
     );
     assert.strictEqual(
       unitTestsRunCommand(presets),
@@ -62,7 +62,7 @@ suite("Unit Tests Test Suite", () => {
     const ledgerUT = { mode: "ledgerUT" as const, dir: "tests/unit", buildDir: "build", coverageReport: "x" };
     assert.strictEqual(
       unitTestsBuildCommand(ledgerUT),
-      "cd tests/unit && ([ -f build/CMakeCache.txt ] || cmake -B build -S . -DCMAKE_BUILD_TYPE=Debug) && cmake --build build",
+      "cd tests/unit && cmake -B build -S . -DCMAKE_BUILD_TYPE=Debug && cmake --build build",
     );
     assert.match(unitTestsRunCommand(ledgerUT), /&& ctest --test-dir build --output-on-failure$/);
 

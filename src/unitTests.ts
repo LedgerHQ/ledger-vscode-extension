@@ -57,7 +57,7 @@ export function detectUnitTests(appDir: string, buildDirPath: string, unitDirect
   return { mode: "legacy", dir: unitDirectory, buildDir: "build", coverageReport: hasCoverage ? "coverage/index.html" : undefined };
 }
 
-// Shell command configuring (on first run only) and building the unit tests
+// Shell command configuring and building the unit tests
 export function unitTestsBuildCommand(ut: UnitTests): string {
   let configure: string;
   let build: string;
@@ -69,7 +69,7 @@ export function unitTestsBuildCommand(ut: UnitTests): string {
     configure = `cmake -B ${ut.buildDir} -S .${ut.mode === "ledgerUT" ? " -DCMAKE_BUILD_TYPE=Debug" : ""}`;
     build = `cmake --build ${ut.buildDir}`;
   }
-  return `cd ${ut.dir} && ([ -f ${ut.buildDir}/CMakeCache.txt ] || ${configure}) && ${build}`;
+  return `cd ${ut.dir} && ${configure} && ${build}`;
 }
 
 // Shell command running the built unit tests, failing with a hint when they are not built

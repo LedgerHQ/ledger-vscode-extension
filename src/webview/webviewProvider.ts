@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { TaskSpec } from "../taskProvider";
 import { setSelectedTests, setVerboseTests, setParallelTests } from "../appSelector";
-import { LedgerDevice, SpecialAllDevice } from "../targetSelector";
+import { LedgerDevice, SpecialAllDevice, getDeviceLabel } from "../targetSelector";
 import { DevImageStatus } from "../types";
 import { setSelectedModel } from "../aiReviewer";
 /**
@@ -124,6 +124,7 @@ export class Webview implements vscode.WebviewViewProvider {
       this._view.webview.postMessage({
         command: "addTargets",
         targets: targetsNames,
+        targetLabels: targetsNames.map(getDeviceLabel),
         selectedTarget: options.targets?.selected ?? "",
       });
     }

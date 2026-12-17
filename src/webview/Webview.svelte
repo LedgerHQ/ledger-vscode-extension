@@ -356,7 +356,10 @@
         targets = [];
         targets.push({ value: "All", label: "All" });
         targets.push(
-          ...message.targets.map((target: string) => ({ value: target, label: target })),
+          ...message.targets.map((target: string, i: number) => ({
+            value: target,
+            label: message.targetLabels?.[i] ?? target,
+          })),
         );
         selectedTarget = message.selectedTarget;
         allDevices = selectedTarget === "All";

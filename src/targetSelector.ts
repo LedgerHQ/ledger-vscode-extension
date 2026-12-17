@@ -3,7 +3,7 @@ import { getSelectedApp } from "./appSelector";
 import { updateSetting, getSetting } from "./extension";
 
 // Define valid devices
-const devices = ["Nano S", "Nano S Plus", "Nano X", "Stax", "Flex", "Apex p", "Apex m"] as const;
+const devices = ["Nano S", "Nano S Plus", "Nano X", "Stax", "Flex", "Apex p", "Apex m", "Apollo"] as const;
 
 export const specialAllDevice = "All";
 
@@ -12,7 +12,7 @@ export type SpecialAllDevice = typeof specialAllDevice;
 // Define the LedgerDevice type
 export type LedgerDevice = (typeof devices)[number];
 
-const targetsArray: LedgerDevice[] = ["Nano S", "Nano S Plus", "Nano X", "Stax", "Flex", "Apex p", "Apex m"];
+const targetsArray: LedgerDevice[] = ["Nano S", "Nano S Plus", "Nano X", "Stax", "Flex", "Apex p", "Apex m", "Apollo"];
 
 const targetSDKs: Record<string, string> = {
   [targetsArray[0]]: "$NANOS_SDK",
@@ -22,6 +22,7 @@ const targetSDKs: Record<string, string> = {
   [targetsArray[4]]: "$FLEX_SDK",
   [targetsArray[5]]: "$APEX_P_SDK",
   [targetsArray[6]]: "$APEX_M_SDK",
+  [targetsArray[7]]: "$APOLLO_SDK",
 };
 const speculosModels: Record<string, string> = {
   [targetsArray[0]]: "nanos",
@@ -31,6 +32,7 @@ const speculosModels: Record<string, string> = {
   [targetsArray[4]]: "flex",
   [targetsArray[5]]: "apex_p",
   [targetsArray[6]]: "apex_m",
+  [targetsArray[7]]: "apollo",
 };
 const sdkModels: Record<string, string> = {
   [targetsArray[0]]: "nanos",
@@ -40,6 +42,7 @@ const sdkModels: Record<string, string> = {
   [targetsArray[4]]: "flex",
   [targetsArray[5]]: "apex_p",
   [targetsArray[6]]: "apex_m",
+  [targetsArray[7]]: "apollo",
 };
 
 const targetIds: Record<string, string> = {
@@ -50,7 +53,18 @@ const targetIds: Record<string, string> = {
   [targetsArray[4]]: "0x33300004", // ST33K1M5
   [targetsArray[5]]: "0x33400004", // ST33K1M5
   [targetsArray[6]]: "0x33500004", // ST33K1M5
+  [targetsArray[7]]: "0x54000004", // ST54M
 };
+
+// Name displayed for a device, with its commercial name when it differs
+const deviceLabels: Record<string, string> = {
+  [targetsArray[5]]: "Apex p (Nano Gen 5)",
+  [targetsArray[7]]: "Apollo (Atom)",
+};
+
+export function getDeviceLabel(device: string): string {
+  return deviceLabels[device] ?? device;
+}
 
 export class TargetSelector {
   private selectedTarget: string = "";
@@ -184,12 +198,14 @@ export class TargetSelector {
   }
 
   public async showTargetSelectorMenu() {
-    const result = await vscode.window.showQuickPick(this.targetsArray, {
+    const items = this.targetsArray.map(device => ({ label: getDeviceLabel(device), device }));
+    const picked = await vscode.window.showQuickPick(items, {
       placeHolder: "Please select a target",
     });
+    const result = picked?.device;
     if (result) {
-      this.setSelectedTarget(result.toString());
-      this.targetSelectedEmitter.fire(result.toString());
+      this.setSelectedTarget(result);
+      this.targetSelectedEmitter.fire(result);
     }
     return result;
   }

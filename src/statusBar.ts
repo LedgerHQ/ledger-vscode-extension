@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { getSelectedApp } from "./appSelector";
 import { ContainerManager } from "./containerManager";
 import { DevImageStatus } from "./types";
+import { getDeviceLabel } from "./targetSelector";
 
 const imageToolTip = "Click to update image and respawn container.";
 const outdatedToolTip = "Container is running but image is outdated. Click to update image and respawn container.";
@@ -32,7 +33,7 @@ export class StatusBarManager {
       this.targetItem.command = "selectTarget";
       this.targetItem.backgroundColor = new vscode.ThemeColor("statusBarItem.prominentBackground");
     }
-    this.targetItem.text = `$(target) L : ${target}`;
+    this.targetItem.text = `$(target) L : ${getDeviceLabel(target)}`;
     this.targetItem.show();
   }
 

@@ -67,18 +67,18 @@ export function unitTestsBuildCommand(ut: UnitTests): string {
     build = "cmake --build --preset unit-tests";
   }
   else {
-    configure = `cmake -B ${ut.buildDir} -S .${ut.mode === "ledgerUT" ? " -DCMAKE_BUILD_TYPE=Debug" : ""}`;
-    build = `cmake --build ${ut.buildDir}`;
+    configure = `cmake -B "${ut.buildDir}" -S .${ut.mode === "ledgerUT" ? " -DCMAKE_BUILD_TYPE=Debug" : ""}`;
+    build = `cmake --build "${ut.buildDir}"`;
   }
-  return `cd ${ut.dir} && ${configure} && ${build}`;
+  return `cd "${ut.dir}" && ${configure} && ${build}`;
 }
 
 // Shell command running the built unit tests, failing with a hint when they are not built
 export function unitTestsRunCommand(ut: UnitTests): string {
   const run = ut.mode === "presets"
     ? "ctest --preset unit-tests --output-on-failure"
-    : `ctest --test-dir ${ut.buildDir} --output-on-failure`;
-  return `cd ${ut.dir} && { [ -f ${ut.buildDir}/CTestTestfile.cmake ] || { echo "Build your unit tests before running them"; exit 1; }; } && ${run}`;
+    : `ctest --test-dir "${ut.buildDir}" --output-on-failure`;
+  return `cd "${ut.dir}" && { [ -f "${ut.buildDir}/CTestTestfile.cmake" ] || { echo "Build your unit tests before running them"; exit 1; }; } && ${run}`;
 }
 
 // Shell command generating the coverage report, to run after unitTestsRunCommand
@@ -87,7 +87,7 @@ export function unitTestsCoverageCommand(ut: UnitTests): string {
     case "presets":
       return "cmake --build --preset unit-tests --target generate_coverage";
     case "ledgerUT":
-      return `cmake --build ${ut.buildDir} --target generate_coverage`;
+      return `cmake --build "${ut.buildDir}" --target generate_coverage`;
     default:
       return legacyCoverageCommand(ut);
   }
@@ -95,7 +95,7 @@ export function unitTestsCoverageCommand(ut: UnitTests): string {
 
 // Same lcov and genhtml steps as the CI coverage script, without its Cobertura report
 function legacyCoverageCommand(ut: UnitTests): string {
-  const lcov = `lcov --directory . -b "$(realpath ${ut.buildDir})"`;
+  const lcov = `lcov --directory . -b "$(realpath "${ut.buildDir}")"`;
   const testDir = path.posix.normalize(ut.dir).replace(/^\.\/?|\/$/g, "");
   return [
     `${lcov} ${LCOV_CAPTURE} --capture --initial -o coverage.base`,
@@ -109,5 +109,5 @@ function legacyCoverageCommand(ut: UnitTests): string {
 // Shell command removing the unit tests build and coverage files
 export function unitTestsCleanCommand(ut: UnitTests): string {
   const legacyCoverage = ut.mode === "legacy" ? " coverage coverage.info coverage.base coverage.capture" : "";
-  return `cd ${ut.dir} && rm -rf ${ut.buildDir}${legacyCoverage}`;
+  return `cd "${ut.dir}" && rm -rf "${ut.buildDir}"${legacyCoverage}`;
 }

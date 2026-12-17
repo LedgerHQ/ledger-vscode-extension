@@ -53,30 +53,31 @@ suite("Unit Tests Test Suite", () => {
     const presets = { mode: "presets" as const, dir: "./", buildDir: "build/unit-tests", coverageReport: "x" };
     assert.strictEqual(
       unitTestsBuildCommand(presets),
-      "cd ./ && cmake --preset unit-tests && cmake --build --preset unit-tests",
+      "cd \"./\" && cmake --preset unit-tests && cmake --build --preset unit-tests",
     );
     assert.strictEqual(
       unitTestsRunCommand(presets),
-      "cd ./ && { [ -f build/unit-tests/CTestTestfile.cmake ] || { echo \"Build your unit tests before running them\"; exit 1; }; } && "
+      "cd \"./\" && { [ -f \"build/unit-tests/CTestTestfile.cmake\" ] || { echo \"Build your unit tests before running them\"; exit 1; }; } && "
       + "ctest --preset unit-tests --output-on-failure",
     );
     assert.strictEqual(unitTestsCoverageCommand(presets), "cmake --build --preset unit-tests --target generate_coverage");
 
-    const ledgerUT = { mode: "ledgerUT" as const, dir: "tests/unit", buildDir: "build", coverageReport: "x" };
+    const ledgerUT = { mode: "ledgerUT" as const, dir: "tests/unit tests", buildDir: "build", coverageReport: "x" };
     assert.strictEqual(
       unitTestsBuildCommand(ledgerUT),
-      "cd tests/unit && cmake -B build -S . -DCMAKE_BUILD_TYPE=Debug && cmake --build build",
+      "cd \"tests/unit tests\" && cmake -B \"build\" -S . -DCMAKE_BUILD_TYPE=Debug && cmake --build \"build\"",
     );
-    assert.match(unitTestsRunCommand(ledgerUT), /&& ctest --test-dir build --output-on-failure$/);
+    assert.match(unitTestsRunCommand(ledgerUT), /&& ctest --test-dir "build" --output-on-failure$/);
+    assert.strictEqual(unitTestsCoverageCommand(ledgerUT), "cmake --build \"build\" --target generate_coverage");
 
     const legacy = { mode: "legacy" as const, dir: "./tests/unit/", buildDir: "build" };
     const coverage = unitTestsCoverageCommand(legacy);
-    assert.match(coverage, /^lcov --directory \. -b "\$\(realpath build\)" .* --capture --initial -o coverage\.base && /);
+    assert.match(coverage, /^lcov --directory \. -b "\$\(realpath "build"\)" .* --capture --initial -o coverage\.base && /);
     assert.match(coverage, / --remove coverage\.info "\*\/tests\/unit\/\*" "\/usr\/\*" "\/opt\/\*" -o coverage\.info && /);
     assert.match(coverage, / && genhtml .* coverage\.info -o coverage$/);
     assert.strictEqual(
       unitTestsCleanCommand(legacy),
-      "cd ./tests/unit/ && rm -rf build coverage coverage.info coverage.base coverage.capture",
+      "cd \"./tests/unit/\" && rm -rf \"build\" coverage coverage.info coverage.base coverage.capture",
     );
   });
 });

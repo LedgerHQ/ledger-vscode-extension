@@ -4,8 +4,12 @@ import * as os from "os";
 import * as path from "path";
 import { detectUnitTests, unitTestsBuildCommand, unitTestsRunCommand, unitTestsCoverageCommand, unitTestsCleanCommand } from "../../unitTests";
 
+// Temporary app folders, removed at the end of the suite
+const appDirs: string[] = [];
+
 function makeApp(files: [string, string][]): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ut-app-"));
+  appDirs.push(dir);
   for (const [file, content] of files) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.writeFileSync(path.join(dir, file), content);
@@ -14,6 +18,12 @@ function makeApp(files: [string, string][]): string {
 }
 
 suite("Unit Tests Test Suite", () => {
+  suiteTeardown(() => {
+    for (const dir of appDirs) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("detectUnitTests finds the unit-tests preset of a CMake app", () => {
     const app = makeApp([
       ["CMakeLists.txt", "if(BUILD_UNIT_TESTS)\n  add_subdirectory(unit-tests)\nendif()"],

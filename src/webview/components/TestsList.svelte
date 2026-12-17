@@ -132,7 +132,7 @@
       <i class="codicon codicon-output"></i>
       Verbose output
     </span>
-    <Switch bind:checked={verboseTests} />
+    <Switch bind:checked={verboseTests} aria-label="Verbose output" />
   </div>
   <div
     class="verbose-toggle-row"
@@ -142,7 +142,7 @@
       <i class="codicon codicon-run-all"></i>
       Parallel run
     </span>
-    <Switch bind:checked={parallelTests} />
+    <Switch bind:checked={parallelTests} aria-label="Parallel run" />
   </div>
   <div class="test-selector-header-inline">
     <span class="test-selector-title">

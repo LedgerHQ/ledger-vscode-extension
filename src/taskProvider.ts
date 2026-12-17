@@ -908,8 +908,10 @@ export class TaskProvider implements vscode.TaskProvider {
     if (!getParallelTests()) {
       return ["", ""];
     }
-    const raggerCheck = "python -c 'import sys, ragger; sys.exit(tuple(map(int, ragger.__version__.split(chr(46))[:2])) < (1, 49))'";
-    const prefix = `${raggerCheck} || { echo Parallel run needs ragger 1.49.0 or later; false; } && `
+    // Version of the installed ragger package, read from its metadata
+    const raggerCheck = "python -c 'import sys, ragger; from importlib.metadata import version; "
+      + "sys.exit(tuple(map(int, version(ragger.__name__).split(chr(46))[:2])) < (1, 49))'";
+    const prefix = `{ ${raggerCheck} || { echo Parallel run needs ragger 1.49.0 or later; false; }; } && `
       + "(pip show -q pytest-xdist >/dev/null 2>&1 || pip install -q pytest-xdist) && ";
     return [prefix, "-n auto"];
   }

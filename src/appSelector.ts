@@ -628,7 +628,7 @@ function getAppName(appdir: string): string {
   const image = conf.get<string>("dockerImage") || "";
 
   // BOLOS_SDK value doesn't impact the APPNAME
-  let cleanCmd: string = `docker run ${getDockerUserOpt()} --rm -v '${appdir}:/app' ${image} bash -c "BOLOS_SDK=/opt/stax-secure-sdk make listinfo | grep ${C_APP_NAME_MAKEFILE_VAR}| cut -d'=' -f2"`;
+  let cleanCmd: string = `docker run ${getDockerUserOpt()} --rm -v '${appdir}:/app' ${image} bash -c 'BOLOS_SDK=$STAX_SDK make listinfo TARGET=stax | grep ${C_APP_NAME_MAKEFILE_VAR} | cut -d= -f2'`;
   return cp.execSync(cleanCmd, optionsExecSync).toString().trim();
 }
 
@@ -645,7 +645,7 @@ function getCMakeListInfo(appdir: string, buildDirPath: string): string {
   const image = conf.get<string>("dockerImage") || "";
 
   // As for a Makefile app, the Stax SDK and preset give the default name and the variants list
-  const listCmd = `export BOLOS_SDK=/opt/stax-secure-sdk && cd ${buildDirPath} && ${cmakeListInfoCommand("stax")}`;
+  const listCmd = `export BOLOS_SDK=$STAX_SDK && cd ${buildDirPath} && ${cmakeListInfoCommand("stax")}`;
   const cmd = `docker run ${getDockerUserOpt()} --rm -v '${appdir}:/app' -w /app ${image} bash -c '${listCmd}'`;
   return cp.execSync(cmd, optionsExecSync).toString();
 }
@@ -697,7 +697,7 @@ function getAppVariants(appdir: string, appName: string, folderUri: vscode.Uri):
   const image = conf.get<string>("dockerImage") || "";
 
   // BOLOS_SDK value doesn't impact the APPNAME
-  let cleanCmd: string = `docker run ${getDockerUserOpt()} --rm -v '${appdir}:/app' ${image} bash -c "BOLOS_SDK=/opt/stax-secure-sdk make listvariants | grep ${C_VARIANT_MAKEFILE_VAR} | cut -d' ' -f2-"`;
+  let cleanCmd: string = `docker run ${getDockerUserOpt()} --rm -v '${appdir}:/app' ${image} bash -c 'BOLOS_SDK=$STAX_SDK make listvariants TARGET=stax | grep ${C_VARIANT_MAKEFILE_VAR} | cut -d\\  -f2-'`;
   let result = cp.execSync(cleanCmd, optionsExecSync).toString().trim().split(" ");
   // Variant name is the 2nd word, and the values are following from the 3rd word
   variants.name = result[0];

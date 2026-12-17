@@ -46,8 +46,9 @@ export const NO_TEST_SELECTED_COMMAND = "echo 'No test selected' && exit 5";
 
 // Run one pytest invocation per non-empty target. The swap tests run also when the standalone tests fail,
 // and the command fails if any run fails. Without any target, no test runs.
-export function buildPytestChain(targets: PytestTargets, baseArgs: string): string {
-  const standalone = targets.standalone ? `pytest ${targets.standalone} ${baseArgs}` : "";
+// `standaloneArgs` are added to the standalone session only
+export function buildPytestChain(targets: PytestTargets, baseArgs: string, standaloneArgs: string = ""): string {
+  const standalone = targets.standalone ? `pytest ${targets.standalone} ${baseArgs}${standaloneArgs ? ` ${standaloneArgs}` : ""}` : "";
   const swap = targets.swap ? `pytest ${targets.swap} ${baseArgs}` : "";
   if (standalone && swap) {
     // No shell variable: the command is quoted for the host shell too, which would expand it.

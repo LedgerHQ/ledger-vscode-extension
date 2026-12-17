@@ -20,6 +20,7 @@
   interface Props {
     testCases: TestCase[];
     verboseTests?: boolean;
+    parallelTests?: boolean;
     isRefreshing: boolean;
     // No tests list received yet (container still starting): not the same as "no tests found"
     testsPending?: boolean;
@@ -32,6 +33,7 @@
   let {
     testCases = $bindable([]),
     verboseTests = $bindable(false),
+    parallelTests = $bindable(false),
     isRefreshing,
     testsPending = false,
     swapDir,
@@ -130,7 +132,17 @@
       <i class="codicon codicon-output"></i>
       Verbose output
     </span>
-    <Switch bind:checked={verboseTests} />
+    <Switch bind:checked={verboseTests} aria-label="Verbose output" />
+  </div>
+  <div
+    class="verbose-toggle-row"
+    title="Run Tests and Generate Snapshots with pytest-xdist (-n auto). Needs ragger 1.49.0 or later."
+  >
+    <span class="verbose-label">
+      <i class="codicon codicon-run-all"></i>
+      Parallel run
+    </span>
+    <Switch bind:checked={parallelTests} aria-label="Parallel run" />
   </div>
   <div class="test-selector-header-inline">
     <span class="test-selector-title">

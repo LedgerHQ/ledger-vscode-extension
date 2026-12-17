@@ -8,7 +8,7 @@ import * as fg from "fast-glob";
 import { platform } from "node:process";
 import { getDockerUserOpt, getComposeServiceName } from "./containerManager";
 import { TargetSelector, specialAllDevice } from "./targetSelector";
-import { getSelectedApp, getVerboseTests, downloadAppSwapDependencies, App, AppLanguage } from "./appSelector";
+import { getSelectedApp, getVerboseTests, getParallelTests, downloadAppSwapDependencies, App, AppLanguage } from "./appSelector";
 import type { TaskSpec } from "./types";
 import { Webview } from "./webview/webviewProvider";
 import { pushError } from "./extension";
@@ -892,16 +892,32 @@ export class TaskProvider implements vscode.TaskProvider {
     return [standalone, swap, execQuotes];
   }
 
-  private buildPytestCmd(pytestArgs: string = ""): string {
+  // `parallel`: the standalone tests run with pytest-xdist when the Parallel run option is on
+  private buildPytestCmd(pytestArgs: string = "", parallel: boolean = false): string {
     const [standaloneTarget, swapTarget, execQuotes] = this.getSelectedTests();
     const verboseOpt = getVerboseTests() ? "-s " : "";
     const baseArgs = `--tb=short -v ${verboseOpt}${pytestArgs} --device ${this.tgtSelector.getSelectedSpeculosModel()}`;
-    const inner = `source /opt/venv/bin/activate && ${buildPytestChain({ standalone: standaloneTarget, swap: swapTarget }, baseArgs)}`;
+    const [parallelPrefix, parallelOpt] = parallel && standaloneTarget ? this.parallelTestsOpts() : ["", ""];
+    const chain = buildPytestChain({ standalone: standaloneTarget, swap: swapTarget }, baseArgs, parallelOpt);
+    const inner = `source /opt/venv/bin/activate && ${parallelPrefix}${chain}`;
     return `docker exec ${getDockerUserOpt()} -it ${this.containerName} bash -c ${execQuotes}${inner}${execQuotes}`;
   }
 
+  // Shell prefix and pytest option of a parallel run with pytest-xdist, empty when disabled
+  private parallelTestsOpts(): [string, string] {
+    if (!getParallelTests()) {
+      return ["", ""];
+    }
+    // Version of the installed ragger package, read from its metadata
+    const raggerCheck = "python -c 'import sys, ragger; from importlib.metadata import version; "
+      + "sys.exit(tuple(map(int, version(ragger.__name__).split(chr(46))[:2])) < (1, 49))'";
+    const prefix = `{ ${raggerCheck} || { echo Parallel run needs ragger 1.49.0 or later; false; }; } && `
+      + "(pip show -q pytest-xdist >/dev/null 2>&1 || pip install -q pytest-xdist) && ";
+    return [prefix, "-n auto"];
+  }
+
   private functionalTestsExec(): string {
-    return this.buildPytestCmd();
+    return this.buildPytestCmd("", true);
   }
 
   private functionalTestsDisplayExec(): string {
@@ -909,7 +925,7 @@ export class TaskProvider implements vscode.TaskProvider {
   }
 
   private functionalTestsGoldenRunExec(): string {
-    return this.buildPytestCmd(`--golden_run`);
+    return this.buildPytestCmd(`--golden_run`, true);
   }
 
   private functionalTestsDisplayOnDeviceExec(): string {

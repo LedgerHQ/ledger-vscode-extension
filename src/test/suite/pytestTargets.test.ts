@@ -97,6 +97,13 @@ suite("Pytest targets", () => {
     );
   });
 
+  test("buildPytestChain adds the standalone arguments to the standalone tests only", () => {
+    assert.strictEqual(
+      buildPytestChain({ standalone: "tests/standalone", swap: "tests/swap" }, "--tb=short", "-n auto"),
+      "if pytest tests/standalone --tb=short -n auto; then pytest tests/swap --tb=short; else pytest tests/swap --tb=short; false; fi",
+    );
+  });
+
   test("buildPytestChain prints a message and runs no test without targets", () => {
     assert.strictEqual(buildPytestChain({ standalone: "", swap: "" }, "--tb=short"), "echo 'No test selected' && exit 5");
   });
